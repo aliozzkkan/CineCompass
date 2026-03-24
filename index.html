@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FilmKeşif — Film Öneri ve Keşif</title>
+    <meta name="description"
+        content="Film Öneri ve Keşif uygulaması. Sevdiğiniz filmlere benzer yeni filmler keşfedin.">
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+</head>
+
+<body>
+    <!-- Header -->
+    <header>
+        <nav class="container header-content">
+            <a href="#" class="logo" onclick="location.reload()">
+                <span class="logo-icon">✨</span>
+                <span class="logo-text">Film<span class="highlight">Öneri</span></span>
+            </a>
+            <div class="nav-links">
+                <a href="#" class="nav-item">Film Listeleri</a>
+                <a href="#" class="nav-item">AI Önerileri</a>
+                <a href="#" class="nav-item">Blog</a>
+                <a href="#" class="nav-item btn-login">Giriş Yap</a>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero-section">
+        <div class="container hero-content">
+            <div class="hero-text">
+                <div class="hero-badges">
+                    <span class="hero-badge">✨ Yapay Zeka Destekli</span>
+                </div>
+                <h1 class="hero-title">Film<span class="highlight-text">Öneri</span></h1>
+                <p class="hero-subtitle">Türkiye'nin en kapsamlı film öneri platformu. Tür ve platform seçerek
+                    kişiselleştirilmiş film önerileri alın.</p>
+            </div>
+
+            <div class="search-wrapper">
+                <div class="algorithm-toggle">
+                    <span class="toggle-label">Öneri Algoritması:</span>
+                    <label class="switch">
+                        <input type="checkbox" id="algorithmToggle">
+                        <span class="slider round"></span>
+                    </label>
+                    <span id="algorithmLabel" class="algorithm-label">TMDb Önerileri</span>
+                </div>
+                <div class="search-container">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <path d="m21 21-4.35-4.35"></path>
+                    </svg>
+                    <input type="text" id="searchInput" placeholder="Film, dizi veya oyuncu ara...">
+                    <button id="searchBtn">Bul</button>
+                    <!-- Suggestions will be injected here -->
+                    <div id="searchSuggestions" class="suggestions-dropdown hidden"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Content -->
+    <main>
+        <!-- Movie Details Section (Hidden by default) -->
+        <div id="movie-details" class="hidden">
+            <div class="container">
+                <button id="backBtn" class="back-btn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="m15 18-6-6 6-6"></path>
+                    </svg>
+                    Geri Dön
+                </button>
+                <div class="details-content">
+                    <div class="details-poster">
+                        <img id="detailPoster" src="" alt="">
+                    </div>
+                    <div class="details-info">
+                        <h2 id="detailTitle">Film Başlığı</h2>
+                        <div class="meta-info">
+                            <span class="meta-badge" id="detailDate">2024</span>
+                            <span class="meta-badge meta-rating" id="detailRating">⭐ 8.5</span>
+                            <span class="meta-badge" id="detailRuntime">120 dk</span>
+                        </div>
+                        <p id="detailOverview" class="overview">Film özeti buraya gelecek...</p>
+                        <div id="stremioContainer" class="stremio-container"></div>
+                        <div id="trailerContainer" class="trailer-container">
+                            <!-- Iframe injected here -->
+                        </div>
+                    </div>
+                </div>
+                <div class="similar-section">
+                    <h3 class="section-heading">Benzer Filmler</h3>
+                    <div id="similarGrid" class="movie-grid similar-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Grid Section -->
+        <div class="container">
+            <h2 id="sectionTitle" class="section-heading">Önerilen Filmler</h2>
+            <div id="movieGrid" class="movie-grid">
+                <!-- Movies will be injected here -->
+            </div>
+            <div id="loading" class="hidden">
+                <div class="loader"></div>
+                <p>Filmler yükleniyor...</p>
+            </div>
+            <div id="error" class="hidden"></div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer>
+        <div class="container">
+            <p>FilmKeşif &mdash; TMDb API tarafından desteklenmektedir.</p>
+        </div>
+    </footer>
+
+    <script src="app.js?v=3"></script>
+</body>
+
+</html>
