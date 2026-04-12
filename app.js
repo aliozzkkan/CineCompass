@@ -1,5 +1,5 @@
 // API Configuration
-const API_KEY = '923bc2837a99639add75829138f6945f'; // Lütfen buraya kendi TMDb API anahtarınızı yapıştırın.
+const API_KEY = ''; // Lütfen buraya kendi TMDb API anahtarınızı yapıştırın.
 const BASE_URL = 'https://api.themoviedb.org/3';
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 
