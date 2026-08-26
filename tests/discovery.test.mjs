@@ -26,6 +26,13 @@ test('aktif filtre satırındaki arama düğmesi seçili filtrelerle keşfi çal
     assert.match(appSource, /'Filtrelerle Ara', 'Search Filters'/);
 });
 
+test('izleme listesi yenileme gerektirmeden kapanıp ana sayfaya dönebiliyor', () => {
+    assert.match(appSource, /if \(activeResultsView === 'watchlist'\) showHomeView\(\)/);
+    assert.match(appSource, /homeLinks\.forEach[\s\S]*showHomeView\(\)/);
+    assert.match(appSource, /window\.addEventListener\('popstate'/);
+    assert.match(appSource, /homepageMovies\.length/);
+});
+
 test('seçilen FilmÖneri pusula logosu header, favicon ve PWA alanlarında kullanılıyor', () => {
     assert.match(indexSource, /assets\/filmoneri-logo-horizontal\.png/);
     assert.match(indexSource, /assets\/icons\/favicon-32\.png/);

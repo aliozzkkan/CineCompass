@@ -47,6 +47,7 @@ img { display: block; max-width: 100%; }
 .header-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .icon-button { width: 40px; height: 40px; display: inline-grid; place-items: center; border: 0; border-radius: 50%; color: white; background: transparent; font-size: 1.3rem; cursor: pointer; transition: background .2s; }
 .icon-button:hover { background: rgba(255, 255, 255, .08); }
+.icon-button.active { color: var(--amber); background: rgba(255, 180, 59, .12); }
 .language-toggle { height: 32px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; color: #e8edf0; background: rgba(6, 12, 18, .4); font-size: .66rem; font-weight: 800; letter-spacing: .06em; cursor: pointer; transition: border-color .2s, background .2s; }
 .language-toggle:hover { border-color: var(--amber); background: rgba(255, 180, 59, .08); }
 .language-toggle i { font-size: .85rem; }

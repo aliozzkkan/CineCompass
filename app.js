@@ -320,8 +320,12 @@ const featuredImdbRating = document.getElementById('featuredImdbRating');
 const featuredDetailBtn = document.getElementById('featuredDetailBtn');
 const featuredWatchlistBtn = document.getElementById('featuredWatchlistBtn');
 const featuredTrailerBtn = document.getElementById('featuredTrailerBtn');
+const homeLinks = document.querySelectorAll('a[href="#home"]');
+const primaryNavLinks = document.querySelectorAll('.primary-nav-link');
 let currentFeaturedMovie = null;
 let currentFeaturedTrailerKey = null;
+let activeResultsView = 'home';
+let homepageMovies = [];
 
 // Details Elements
 const movieDetails = document.getElementById('movie-details');
@@ -1902,17 +1906,68 @@ async function displayComments(movieId) {
         `).join('');
 }
 
+function updateResultsNavigation(view) {
+    activeResultsView = view;
+    watchlistLink?.classList.toggle('active', view === 'watchlist');
+    watchlistLink?.setAttribute('aria-pressed', String(view === 'watchlist'));
+    primaryNavLinks.forEach(link => {
+        link.classList.toggle('active', view === 'home' && link.getAttribute('href') === '#home');
+    });
+}
+
+function updateViewQuery(view, { replace = false } = {}) {
+    const url = new URL(window.location.href);
+    if (view === 'watchlist') url.searchParams.set('view', 'watchlist');
+    else url.searchParams.delete('view');
+    const method = replace ? 'replaceState' : 'pushState';
+    window.history[method]({ view }, document.title, `${url.pathname}${url.search}${url.hash}`);
+}
+
+async function showHomeView({ updateHistory = true, scroll = true } = {}) {
+    closeMovieDetails();
+    updateResultsNavigation('home');
+    if (updateHistory) updateViewQuery('home');
+
+    if (homepageMovies.length) {
+        showError(null);
+        sectionTitle.textContent = ui('BU HAFTA POPÜLER', 'POPULAR THIS WEEK');
+        displayMovies(homepageMovies);
+    } else {
+        await fetchPopularMovies();
+    }
+
+    if (scroll) document.getElementById('home')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function showWatchlistView({ updateHistory = true, scroll = true } = {}) {
+    if (!currentUser) {
+        showNotification('Önce giriş yapmalısınız!', 'error');
+        showModal(loginModal);
+        return false;
+    }
+
+    closeMovieDetails();
+    updateResultsNavigation('watchlist');
+    if (updateHistory) updateViewQuery('watchlist');
+    sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Listem', '<span class="highlight">My</span> Watchlist');
+    displayMovies(currentUser.watchlist);
+    if (scroll) document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+}
+
+homeLinks.forEach(link => {
+    link.addEventListener('click', (event) => {
+        event.preventDefault();
+        showHomeView();
+    });
+});
+
 // Watchlist & History Links
 if (watchlistLink) {
     watchlistLink.addEventListener('click', (e) => {
         e.preventDefault();
-        if (!currentUser) {
-            showNotification('Önce giriş yapmalısınız!', 'error');
-            showModal(loginModal);
-            return;
-        }
-        sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Listem', '<span class="highlight">My</span> Watchlist');
-        displayMovies(currentUser.watchlist);
+        if (activeResultsView === 'watchlist') showHomeView();
+        else showWatchlistView();
     });
 }
 
@@ -1952,8 +2007,9 @@ document.addEventListener('click', (e) => {
 });
 backBtn.addEventListener('click', () => {
     closeMovieDetails();
-    // Return to popular movies if no search query
-    if (!searchInput.value.trim()) {
+    if (activeResultsView === 'watchlist') {
+        showWatchlistView({ updateHistory: false, scroll: false });
+    } else if (!searchInput.value.trim()) {
         fetchPopularMovies();
     }
 });
@@ -1962,9 +2018,23 @@ backBtn.addEventListener('click', () => {
 document.addEventListener('DOMContentLoaded', async () => {
     // Initialize user system
     await initUserSystem();
-    
-    // Show popular/trending movies on load
-    fetchPopularMovies();
+
+    if (new URLSearchParams(window.location.search).get('view') === 'watchlist') {
+        const opened = showWatchlistView({ updateHistory: false, scroll: false });
+        if (!opened) {
+            updateViewQuery('home', { replace: true });
+            fetchPopularMovies();
+        }
+    } else {
+        updateViewQuery('home', { replace: true });
+        fetchPopularMovies();
+    }
+});
+
+window.addEventListener('popstate', () => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (view === 'watchlist') showWatchlistView({ updateHistory: false });
+    else showHomeView({ updateHistory: false });
 });
 
 async function updateFeaturedHero(movie) {
@@ -2037,6 +2107,7 @@ featuredWatchlistBtn?.addEventListener('click', () => {
 // Fetch Popular Movies for homepage
 async function fetchPopularMovies() {
     console.log('Fetching popular movies...');
+    updateResultsNavigation('home');
     showLoading(true);
     showError(null);
     movieGrid.innerHTML = '';
@@ -2054,8 +2125,9 @@ async function fetchPopularMovies() {
         if (!trendingData.results || trendingData.results.length === 0) {
             showError(ui('Popüler filmler yüklenemedi.', 'Popular movies could not be loaded.'));
         } else {
-            updateFeaturedHero(trendingData.results[0]);
-            displayMovies(trendingData.results.slice(0, 20));
+            homepageMovies = trendingData.results.slice(0, 20);
+            updateFeaturedHero(homepageMovies[0]);
+            if (activeResultsView === 'home') displayMovies(homepageMovies);
         }
     } catch (err) {
         console.error('Error fetching popular movies:', err);
