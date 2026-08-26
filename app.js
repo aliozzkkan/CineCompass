@@ -6,13 +6,18 @@ import {
 } from './recommendation-engine.js';
 import {
     confirmEmailVerification,
+    createMovieComment,
     getCurrentAccount,
     isAppwriteConfigured,
+    isAppwriteDatabaseConfigured,
+    listMovieComments,
+    loadUserState,
     loginAccount,
     logoutAccount,
     registerAccount,
+    saveUserState,
     sendEmailVerification
-} from './appwrite-service.js?v=2';
+} from './appwrite-service.js?v=3';
 
 // API Configuration
 const API_KEY = window.FILM_ONERI_CONFIG?.tmdbApiKey?.trim() || '';
@@ -66,7 +71,7 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'SANA ÖZEL FİLMLER': 'MOVIES FOR YOU', 'Kartlara tıklayarak ayrıntıları gör': 'Select a card to view details',
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
-    'İzleme Listesine Ekle': 'Add to Watchlist', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
+    'İzleme Listesine Ekle': 'Add to Watchlist', 'Özel Listeye Ekle': 'Add to Custom List', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
     'FilmÖneri Yorumları': 'FilmÖneri Comments',
     'Yorum Yap': 'Post Comment', 'Benzer Filmler': 'Similar Movies', 'Kayıt Ol': 'Create Account',
     'Hesabın yok mu?': 'Don’t have an account?', 'Zaten hesabın var mı?': 'Already have an account?',
@@ -76,7 +81,8 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'adresine gönderdiğimiz bağlantıya tıkla. E-postanı doğrulamadan üyelik özelliklerini kullanamazsın.': 'Click the link we sent to this address. You cannot use account features until your email is verified.',
     'Kişisel öneri motoru': 'Personal recommendation engine', 'Hangi dünyaları seviyorsun?': 'Which worlds do you love?',
     'Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.': 'Choose 3–12 themes across categories. We’ll shape your movie feed around them.',
-    'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile',
+    'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile', 'Kişisel koleksiyonların': 'Your personal collections',
+    'Özel Listelerim': 'My Custom Lists', 'Liste Oluştur': 'Create List',
     'FilmÖneri — TMDb verileriyle desteklenmektedir.': 'FilmÖneri — Powered by TMDb data.'
 }));
 
@@ -86,7 +92,7 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
     'İzleme listem': 'My watchlist', 'Dili değiştir': 'Change language', 'Film türleri': 'Movie genres',
     'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
     'Bitiş yılı': 'End year', 'Film hakkında ne düşünüyorsun?': 'What do you think about this movie?',
-    'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', "X'te paylaş": 'Share on X',
+    'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', 'Yeni liste adı': 'New list name', "X'te paylaş": 'Share on X',
     "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close'
 };
 
@@ -420,6 +426,9 @@ const VERIFICATION_RESEND_DELAY = 60 * 1000;
 const TASTE_PROFILE_KEY = 'filmOneri_tasteProfile';
 const MIN_TASTE_SELECTIONS = 3;
 const MAX_TASTE_SELECTIONS = 12;
+const USER_STATE_SYNC_DELAY = 500;
+let userStateSyncTimer = null;
+let userStateSyncPromise = Promise.resolve();
 
 let tasteProfile = loadTasteProfile();
 let draftTasteProfile = new Set(tasteProfile);
@@ -484,6 +493,13 @@ const resetTasteProfileBtn = document.getElementById('resetTasteProfileBtn');
 const personalizedCtaBtn = document.getElementById('personalizedCtaBtn');
 const personalizedBannerTitle = document.getElementById('personalizedBannerTitle');
 const personalizedBannerText = document.getElementById('personalizedBannerText');
+const customListsLink = document.getElementById('customListsLink');
+const customListsModal = document.getElementById('customListsModal');
+const closeCustomListsModal = document.getElementById('closeCustomListsModal');
+const createListForm = document.getElementById('createListForm');
+const newListName = document.getElementById('newListName');
+const customListsGrid = document.getElementById('customListsGrid');
+const customListsHint = document.getElementById('customListsHint');
 const languageToggleBtn = document.getElementById('languageToggleBtn');
 const languageLabel = document.getElementById('languageLabel');
 
@@ -501,7 +517,7 @@ async function initUserSystem() {
         const verificationResult = await processEmailVerificationCallback();
         const accountUser = await getCurrentAccount();
         if (accountUser?.emailVerification) {
-            currentUser = createUserState(accountUser);
+            currentUser = await hydrateUserState(accountUser);
             pendingVerificationUser = null;
             if (verificationResult === 'success') {
                 showNotification(ui('E-posta doğrulandı. Üyeliğin artık aktif!', 'Email verified. Your account is now active!'));
@@ -526,6 +542,7 @@ async function initUserSystem() {
         currentUser = null;
     }
     updateUserUI();
+    updatePersonalizedBanner();
 
     // Event Listeners
     loginBtn.addEventListener('click', () => {
@@ -550,12 +567,16 @@ async function initUserSystem() {
     registerForm.addEventListener('submit', handleRegister);
     resendVerificationBtn.addEventListener('click', handleResendVerification);
     logoutBtn.addEventListener('click', handleLogout);
+    customListsLink?.addEventListener('click', () => openCustomLists());
+    closeCustomListsModal?.addEventListener('click', () => hideModal(customListsModal));
+    createListForm?.addEventListener('submit', handleCreateList);
 
     // Close modal on outside click
     window.addEventListener('click', (e) => {
         if (e.target === loginModal) hideModal(loginModal);
         if (e.target === registerModal) hideModal(registerModal);
         if (e.target === verificationModal) hideModal(verificationModal);
+        if (e.target === customListsModal) hideModal(customListsModal);
     });
 
     // User dropdown toggle
@@ -678,25 +699,101 @@ function createUserState(accountUser) {
         email: accountUser.email,
         watchlist: Array.isArray(localData.watchlist) ? localData.watchlist : [],
         ratings: localData.ratings && typeof localData.ratings === 'object' ? localData.ratings : {},
-        history: Array.isArray(localData.history) ? localData.history : []
+        history: Array.isArray(localData.history) ? localData.history : [],
+        tasteProfile: Array.isArray(localData.tasteProfile) ? localData.tasteProfile.filter(isValidTastePreference) : loadTasteProfile(),
+        customLists: Array.isArray(localData.customLists) ? localData.customLists : loadLegacyCustomLists(accountUser.$id),
+        updatedAt: localData.updatedAt || null
     };
     if (migratedLegacyData) {
         localStorage.setItem(getUserDataKey(accountUser.$id), JSON.stringify({
             watchlist: userState.watchlist,
             ratings: userState.ratings,
-            history: userState.history
+            history: userState.history,
+            tasteProfile: userState.tasteProfile,
+            customLists: userState.customLists,
+            updatedAt: userState.updatedAt
         }));
     }
     return userState;
 }
 
+function loadLegacyCustomLists(userId) {
+    try {
+        const lists = JSON.parse(localStorage.getItem('filmOneri_customLists') || '{}');
+        return Array.isArray(lists[userId]) ? lists[userId] : [];
+    } catch {
+        return [];
+    }
+}
+
+function serializeUserState(user = currentUser) {
+    if (!user) return null;
+    return {
+        schemaVersion: 1,
+        watchlist: user.watchlist || [],
+        ratings: user.ratings || {},
+        history: user.history || [],
+        tasteProfile: user.tasteProfile || [],
+        customLists: user.customLists || [],
+        updatedAt: user.updatedAt || new Date().toISOString()
+    };
+}
+
+function cacheUserState(user = currentUser) {
+    if (!user) return;
+    localStorage.setItem(getUserDataKey(user.id), JSON.stringify(serializeUserState(user)));
+}
+
+async function hydrateUserState(accountUser) {
+    const localUser = createUserState(accountUser);
+    if (!isAppwriteDatabaseConfigured()) {
+        tasteProfile = localUser.tasteProfile;
+        draftTasteProfile = new Set(tasteProfile);
+        return localUser;
+    }
+    try {
+        const remote = await loadUserState(accountUser.$id);
+        if (remote) {
+            localUser.watchlist = Array.isArray(remote.watchlist) ? remote.watchlist : [];
+            localUser.ratings = remote.ratings && typeof remote.ratings === 'object' ? remote.ratings : {};
+            localUser.history = Array.isArray(remote.history) ? remote.history : [];
+            localUser.tasteProfile = Array.isArray(remote.tasteProfile) ? remote.tasteProfile.filter(isValidTastePreference) : [];
+            localUser.customLists = Array.isArray(remote.customLists) ? remote.customLists : [];
+            localUser.updatedAt = remote.updatedAt || null;
+        } else {
+            localUser.updatedAt = new Date().toISOString();
+            await saveUserState(localUser.id, serializeUserState(localUser));
+        }
+        cacheUserState(localUser);
+    } catch (error) {
+        console.warn('Appwrite user state could not be loaded; local cache is being used:', error);
+    }
+    tasteProfile = localUser.tasteProfile;
+    draftTasteProfile = new Set(tasteProfile);
+    localStorage.removeItem(TASTE_PROFILE_KEY);
+    return localUser;
+}
+
+async function syncCurrentUserNow(user = currentUser) {
+    if (!user || !isAppwriteDatabaseConfigured()) return;
+    const userId = user.id;
+    const state = serializeUserState(user);
+    userStateSyncPromise = userStateSyncPromise
+        .catch(() => undefined)
+        .then(() => saveUserState(userId, state));
+    try {
+        await userStateSyncPromise;
+    } catch (error) {
+        console.warn('Appwrite user state sync failed; changes remain in the local cache:', error);
+    }
+}
+
 function persistCurrentUserData() {
     if (!currentUser) return;
-    localStorage.setItem(getUserDataKey(currentUser.id), JSON.stringify({
-        watchlist: currentUser.watchlist,
-        ratings: currentUser.ratings,
-        history: currentUser.history
-    }));
+    currentUser.updatedAt = new Date().toISOString();
+    cacheUserState();
+    clearTimeout(userStateSyncTimer);
+    userStateSyncTimer = setTimeout(() => syncCurrentUserNow(), USER_STATE_SYNC_DELAY);
 }
 
 function showModal(modal) {
@@ -735,10 +832,11 @@ async function handleLogin(e) {
             }
             return;
         }
-        currentUser = createUserState(accountUser);
+        currentUser = await hydrateUserState(accountUser);
         pendingVerificationUser = null;
         hideModal(loginModal);
         updateUserUI();
+        updatePersonalizedBanner();
         showNotification(ui('Giriş başarılı!', 'Signed in successfully!'));
         loginForm.reset();
     } catch (error) {
@@ -782,10 +880,15 @@ async function handleRegister(e) {
 
 async function handleLogout() {
     try {
+        clearTimeout(userStateSyncTimer);
+        await syncCurrentUserNow();
         await logoutAccount();
         currentUser = null;
+        tasteProfile = loadTasteProfile();
+        draftTasteProfile = new Set(tasteProfile);
         userDropdown.classList.add('hidden');
         updateUserUI();
+        updatePersonalizedBanner();
         showNotification(ui('Çıkış yapıldı.', 'Signed out.'));
     } catch (error) {
         console.error('Appwrite logout failed:', error);
@@ -1334,7 +1437,12 @@ function updatePersonalizedBanner() {
 function saveTasteProfile() {
     if (draftTasteProfile.size < MIN_TASTE_SELECTIONS) return;
     tasteProfile = Array.from(draftTasteProfile);
-    localStorage.setItem(TASTE_PROFILE_KEY, JSON.stringify(tasteProfile));
+    if (currentUser) {
+        currentUser.tasteProfile = [...tasteProfile];
+        persistCurrentUserData();
+    } else {
+        localStorage.setItem(TASTE_PROFILE_KEY, JSON.stringify(tasteProfile));
+    }
     closeTasteProfile();
     updatePersonalizedBanner();
     showNotification(ui('Zevk profilin kaydedildi!', 'Your taste profile was saved!'));
@@ -1344,7 +1452,12 @@ function saveTasteProfile() {
 function resetTasteProfile() {
     tasteProfile = [];
     draftTasteProfile.clear();
-    localStorage.removeItem(TASTE_PROFILE_KEY);
+    if (currentUser) {
+        currentUser.tasteProfile = [];
+        persistCurrentUserData();
+    } else {
+        localStorage.removeItem(TASTE_PROFILE_KEY);
+    }
     renderTasteProfile();
     updatePersonalizedBanner();
     showNotification(ui('Zevk profili sıfırlandı.', 'Taste profile reset.'));
@@ -1746,26 +1859,47 @@ function loadComments(movieId) {
     return allComments[movieId] || [];
 }
 
-function saveComment(movieId, comment) {
+function saveCommentLocally(movieId, comment) {
     const allComments = JSON.parse(localStorage.getItem(COMMENTS_KEY) || '{}');
     if (!allComments[movieId]) allComments[movieId] = [];
     allComments[movieId].push(comment);
     localStorage.setItem(COMMENTS_KEY, JSON.stringify(allComments));
 }
 
-function displayComments(movieId) {
+async function saveComment(movieId, comment) {
+    if (isAppwriteDatabaseConfigured()) {
+        return createMovieComment({
+            movieId,
+            author: comment.author,
+            text: comment.text,
+            userId: currentUser.id
+        });
+    }
+    saveCommentLocally(movieId, comment);
+}
+
+async function displayComments(movieId) {
     const commentsList = document.getElementById('commentsList');
-    const comments = loadComments(movieId);
-    
-    if (commentsList) {
-        commentsList.innerHTML = comments.map(c => `
+    if (!commentsList) return;
+    commentsList.innerHTML = `<p class="comments-status">${ui('Yorumlar yükleniyor...', 'Loading comments...')}</p>`;
+    let comments;
+    try {
+        comments = isAppwriteDatabaseConfigured() ? await listMovieComments(movieId) : loadComments(movieId);
+    } catch (error) {
+        console.warn('Appwrite comments could not be loaded; local comments are shown:', error);
+        comments = loadComments(movieId);
+    }
+    if (!comments.length) {
+        commentsList.innerHTML = `<p class="comments-status">${ui('Henüz yorum yok. İlk yorumu sen yaz!', 'No comments yet. Be the first!')}</p>`;
+        return;
+    }
+    commentsList.innerHTML = comments.map(c => `
             <div class="comment">
-                <div class="comment-author">${c.author}</div>
-                <div class="comment-text">${c.text}</div>
-                <div class="comment-date">${new Date(c.date).toLocaleDateString(localeCode())}</div>
+                <div class="comment-author">${escapeHTML(c.author)}</div>
+                <div class="comment-text">${escapeHTML(c.text)}</div>
+                <div class="comment-date">${new Date(c.$createdAt || c.date).toLocaleDateString(localeCode())}</div>
             </div>
         `).join('');
-    }
 }
 
 // Watchlist & History Links
@@ -2897,6 +3031,7 @@ async function showMovieDetails(movieId) {
 
         // User Actions - Watchlist & Rating
         const watchlistBtn = document.getElementById('watchlistBtn');
+        const addToCustomListBtn = document.getElementById('addToCustomListBtn');
         const starRating = document.getElementById('starRating');
         
         if (watchlistBtn) {
@@ -2921,6 +3056,10 @@ async function showMovieDetails(movieId) {
                 `;
                 watchlistBtn.className = `action-btn ${newInList ? 'in-watchlist' : ''}`;
             };
+        }
+
+        if (addToCustomListBtn) {
+            addToCustomListBtn.onclick = () => openCustomLists(movie);
         }
         
         if (starRating) {
@@ -2993,7 +3132,7 @@ async function showMovieDetails(movieId) {
         const commentText = document.getElementById('commentText');
         
         if (submitComment && commentText) {
-            submitComment.onclick = () => {
+            submitComment.onclick = async () => {
                 if (!currentUser) {
                     showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
                     showModal(loginModal);
@@ -3012,70 +3151,21 @@ async function showMovieDetails(movieId) {
                     date: new Date().toISOString()
                 };
                 
-                saveComment(movie.id, comment);
-                displayComments(movie.id);
-                commentText.value = '';
-                showNotification(ui('Yorumunuz eklendi!', 'Your comment was added!'));
+                submitComment.disabled = true;
+                try {
+                    await saveComment(movie.id, comment);
+                    await displayComments(movie.id);
+                    commentText.value = '';
+                    showNotification(ui('Yorumunuz eklendi!', 'Your comment was added!'));
+                } catch (error) {
+                    console.error('Comment could not be saved:', error);
+                    showNotification(ui('Yorum kaydedilemedi.', 'The comment could not be saved.'), 'error');
+                } finally {
+                    submitComment.disabled = false;
+                }
             };
         }
 
-// Collaborative Filtering - Simple version based on user ratings
-function getCollaborativeRecommendations() {
-    if (!currentUser || Object.keys(currentUser.ratings).length === 0) {
-        return null;
-    }
-    
-    // Get user's favorite genres from rated movies
-    const genreCounts = {};
-    Object.values(currentUser.ratings).forEach(rating => {
-        if (rating.rating >= 4) {
-            rating.movie.genres?.forEach(g => {
-                genreCounts[g.id] = (genreCounts[g.id] || 0) + 1;
-            });
-        }
-    });
-    
-    // Sort genres by count
-    const favoriteGenres = Object.entries(genreCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([id]) => id);
-    
-    return favoriteGenres;
-}
-
-// Custom Lists
-const LISTS_KEY = 'filmOneri_customLists';
-
-function createList(name) {
-    if (!currentUser) return;
-    
-    const lists = JSON.parse(localStorage.getItem(LISTS_KEY) || '{}');
-    if (!lists[currentUser.id]) lists[currentUser.id] = [];
-    
-    lists[currentUser.id].push({
-        id: Date.now(),
-        name,
-        movies: [],
-        createdAt: new Date().toISOString()
-    });
-    
-    localStorage.setItem(LISTS_KEY, JSON.stringify(lists));
-    showNotification('Liste oluşturuldu!');
-}
-
-function addToList(listId, movie) {
-    if (!currentUser) return;
-    
-    const lists = JSON.parse(localStorage.getItem(LISTS_KEY) || '{}');
-    const list = lists[currentUser.id]?.find(l => l.id === listId);
-    
-    if (list && !list.movies.find(m => m.id === movie.id)) {
-        list.movies.push(movie);
-        localStorage.setItem(LISTS_KEY, JSON.stringify(lists));
-        showNotification('Listeye eklendi!');
-    }
-}
         const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         const recommendRes = await fetch(recommendUrl);
         const recommendData = await recommendRes.json();
@@ -3095,6 +3185,92 @@ function addToList(listId, movie) {
     } finally {
         showLoading(false);
     }
+}
+
+// Custom Lists
+let pendingListMovie = null;
+
+function createList(name) {
+    if (!currentUser) return;
+    currentUser.customLists.push({
+        id: String(Date.now()),
+        name,
+        movies: [],
+        createdAt: new Date().toISOString()
+    });
+    persistCurrentUserData();
+    showNotification(ui('Liste oluşturuldu!', 'List created!'));
+}
+
+function addToList(listId, movie) {
+    if (!currentUser) return;
+    const list = currentUser.customLists.find(l => String(l.id) === String(listId));
+    if (list && !list.movies.find(m => m.id === movie.id)) {
+        list.movies.push(movie);
+        persistCurrentUserData();
+        showNotification(ui('Listeye eklendi!', 'Added to list!'));
+    }
+}
+
+function openCustomLists(movie = null) {
+    if (!currentUser) {
+        showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
+        showModal(loginModal);
+        return;
+    }
+    pendingListMovie = movie;
+    renderCustomLists();
+    showModal(customListsModal);
+}
+
+function handleCreateList(event) {
+    event.preventDefault();
+    const name = newListName.value.trim();
+    if (!name) return;
+    createList(name);
+    newListName.value = '';
+    renderCustomLists();
+}
+
+function renderCustomLists() {
+    if (!customListsGrid || !customListsHint || !currentUser) return;
+    const lists = currentUser.customLists || [];
+    customListsHint.textContent = pendingListMovie
+        ? ui(`“${pendingListMovie.title}” filmini eklemek istediğin listeyi seç.`, `Choose a list for “${pendingListMovie.title}”.`)
+        : ui('Listelerini açmak için karta tıkla.', 'Select a card to open a list.');
+    customListsGrid.replaceChildren();
+    if (!lists.length) {
+        customListsGrid.innerHTML = `<p class="comments-status">${ui('Henüz özel listen yok.', 'You do not have a custom list yet.')}</p>`;
+        return;
+    }
+    lists.forEach(list => {
+        const card = document.createElement('div');
+        card.className = 'custom-list-card';
+        const copy = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = list.name;
+        const count = document.createElement('span');
+        count.textContent = ui(`${list.movies.length} film`, `${list.movies.length} movies`);
+        copy.append(title, count);
+        const action = document.createElement('button');
+        action.className = 'btn-primary';
+        action.type = 'button';
+        action.textContent = pendingListMovie ? ui('Ekle', 'Add') : ui('Aç', 'Open');
+        action.addEventListener('click', () => {
+            if (pendingListMovie) {
+                addToList(list.id, pendingListMovie);
+                pendingListMovie = null;
+                renderCustomLists();
+            } else {
+                hideModal(customListsModal);
+                sectionTitle.innerHTML = `<span class="highlight">${escapeHTML(list.name)}</span>`;
+                displayMovies(list.movies);
+                document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' });
+            }
+        });
+        card.append(copy, action);
+        customListsGrid.appendChild(card);
+    });
 }
 
 function closeMovieDetails() {

@@ -58,6 +58,21 @@ test('üyelik özellikleri Appwrite e-posta doğrulaması tamamlanana kadar kapa
     assert.match(appSource, /if \(!accountUser\.emailVerification\)/);
 });
 
+test('kullanıcı verileri ve yorumlar Appwrite TablesDB ile saklanıyor', () => {
+    assert.match(appwriteSource, /new sdk\.TablesDB/);
+    assert.match(appwriteSource, /upsertRow/);
+    assert.match(appwriteSource, /listRows/);
+    assert.match(appwriteSource, /createRow/);
+    assert.match(appwriteSource, /sdk\.Permission\.read\(sdk\.Role\.user/);
+    assert.match(appwriteSource, /sdk\.Permission\.read\(sdk\.Role\.any\(\)\)/);
+    assert.match(appSource, /hydrateUserState/);
+    assert.match(appSource, /USER_STATE_SYNC_DELAY = 500/);
+    assert.match(appSource, /currentUser\.tasteProfile/);
+    assert.match(appSource, /currentUser\.customLists/);
+    assert.match(indexSource, /id=["']customListsModal["']/);
+    assert.match(indexSource, /id=["']addToCustomListBtn["']/);
+});
+
 test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
     for (const id of [
         'tasteProfileBtn',

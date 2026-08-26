@@ -24,7 +24,7 @@ FilmKeşif, kullanıcıların zevklerine ve o anki ruh hallerine göre en uygun 
 -   **Veri Kaynağı:** [The Movie Database (TMDb) API](https://www.themoviedb.org/documentation/api)
 -   **İzleme Uygunluğu:** TMDb üzerinden sağlanan [JustWatch](https://www.justwatch.com/tr) verileri
 -   **Tasarım:** Modern UI/UX, Glassmorphism etkileri, Responsive (Mobil Uyumlu) tasarım
--   **Yükleme:** Netlify uyumlu yapılandırma
+-   **Yayın:** GitHub Pages üzerinde `filmoneri.appnor.io`; kimlik ve kullanıcı verileri Appwrite Cloud'da
 
 ## 📦 Kurulum ve Çalıştırma
 
@@ -42,6 +42,20 @@ Bu proje herhangi bir derleme adımı gerektirmez. Doğrudan tarayıcıda çalı
     ```
 3. `index.html` dosyasını herhangi bir modern tarayıcıda açın veya bir Live Server kullanarak çalıştırın.
 
+### Üretim yayını
+
+`main` dalına gönderilen her değişiklik GitHub Actions tarafından test edilir ve GitHub Pages'e yayınlanır. Alan adı `CNAME` dosyasıyla `filmoneri.appnor.io` olarak sabitlenmiştir. Workflow'un kullandığı repository secret'ları:
+
+- `TMDB_API_KEY`
+- `OMDB_API_KEY` (opsiyonel)
+- `APPWRITE_ENDPOINT`
+- `APPWRITE_PROJECT_ID`
+- `APPWRITE_DATABASE_ID`
+- `APPWRITE_USER_STATES_TABLE_ID`
+- `APPWRITE_COMMENTS_TABLE_ID`
+
+Hostinger DNS'te `filmoneri` adlı CNAME kaydı `aliozzkkan.github.io` hedefine gitmelidir. Appwrite projesine de Web platformu olarak `filmoneri.appnor.io` eklenmelidir. İstemci tarafında kullanılan TMDb/OMDb anahtarları tarayıcı tarafından görülebilir; hassas bir sunucu anahtarı bu yapıya eklenmemelidir.
+
 ### Appwrite giriş sistemi
 
 1. [Appwrite Cloud](https://cloud.appwrite.io/) üzerinde ücretsiz bir proje oluşturun.
@@ -52,13 +66,21 @@ Bu proje herhangi bir derleme adımı gerektirmez. Doğrudan tarayıcıda çalı
     ```javascript
     window.FILM_ONERI_APPWRITE_CONFIG = {
         endpoint: 'https://YOUR_REGION.cloud.appwrite.io/v1',
-        projectId: 'YOUR_PROJECT_ID'
+        projectId: 'YOUR_PROJECT_ID',
+        databaseId: 'filmoneri-db',
+        userStatesTableId: 'user_statesuser_states',
+        commentsTableId: 'comments'
     };
     ```
 
 Bu dosya Git tarafından yok sayılır. Appwrite Project ID istemci uygulamasında kullanılabilen genel bir tanımlayıcıdır; API key veya server secret bu dosyaya kesinlikle eklenmemelidir.
 
-İlk aşamada email/şifre, oturum ve kullanıcı kimliği Appwrite tarafından yönetilir. İzleme listesi, puan ve geçmiş verileri Appwrite kullanıcı kimliğine göre cihazda saklanır; bunların Appwrite Database tablolarına taşınması ikinci veri geçiş aşamasıdır.
+5. `FilmOneri` (`filmoneri-db`) veritabanında şu tabloları oluşturun:
+   - `User States` (`user_statesuser_states`): zorunlu `data` (Longtext) kolonu.
+   - `Comments` (`comments`): zorunlu `movieId` (Integer), `author` (Text) ve `text` (Text) kolonları.
+6. Her iki tabloda Row Security'yi açın ve doğrulanmış kullanıcılar için Create izni verin.
+
+İzleme listesi, puanlar, geçmiş, zevk profili ve özel listeler kullanıcıya özel tek satırda; yorumlar ayrı ve herkese okunabilir satırlarda tutulur. Mevcut cihaz verileri ilk doğrulanmış girişte güvenli biçimde Database'e aktarılır. Profil fotoğrafı kullanılmadığı için Appwrite Storage kurulumu gerekmez.
 
 IMDb, Rotten Tomatoes ve Metacritic puanlarını göstermek isterseniz `ratings.local.example.js`
 dosyasını `ratings.local.js` adıyla kopyalayıp ücretsiz bir OMDb API anahtarı ekleyin. Bu dosya da Git tarafından yok sayılır.

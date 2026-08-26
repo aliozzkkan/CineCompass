@@ -251,6 +251,14 @@ body.details-mode .details-view::after { content: ''; position: absolute; z-inde
 .keyword-list { display: flex; flex-wrap: wrap; gap: 6px; }.keyword-chip { padding: 5px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: #0d1821; font-size: .59rem; }
 .stremio-container { margin: 15px 0; }.stremio-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 6px; color: #0b1116; background: var(--amber); font-weight: 800; }.stremio-hint, .stremio-unavailable { display: block; margin-top: 5px; color: var(--muted); font-size: .65rem; }
 .comments-section { margin-top: 26px; }.comments-section h3 { margin-bottom: 12px; }.comment-form { display: flex; gap: 8px; margin-top: 12px; }.comment-form textarea { min-height: 75px; flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 6px; color: white; background: var(--surface); resize: vertical; }.comment { padding: 11px 0; border-bottom: 1px solid var(--line); }.comment-author { font-weight: 700; }.comment-text, .comment-date { color: var(--muted); font-size: .75rem; }
+.comments-status, .custom-lists-hint { color: var(--muted); font-size: .8rem; }
+.custom-lists-modal-content { width: min(680px, 100%); }
+.create-list-form { grid-template-columns: 1fr auto !important; margin-bottom: 16px; }
+.custom-lists-grid { display: grid; gap: 10px; max-height: 52vh; overflow: auto; }
+.custom-list-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 8px; color: white; background: var(--surface); text-align: left; }
+.custom-list-card button { flex: 0 0 auto; }
+.custom-list-card strong, .custom-list-card span { display: block; }
+.custom-list-card span { margin-top: 3px; color: var(--muted); font-size: .75rem; }
 .related-movies-section { margin-top: 45px; padding-top: 28px; border-top: 1px solid var(--line); }
 .detail-expanded-section { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
 .collection-section + .similar-section { margin-top: 28px; }

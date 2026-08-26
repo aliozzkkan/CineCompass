@@ -1,0 +1,56 @@
+name: GitHub Pages'e yayinla
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynak kodu al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Testleri calistir
+        run: npm test
+
+      - name: Uretim dosyalarini hazirla
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USER_STATES_TABLE_ID: ${{ secrets.APPWRITE_USER_STATES_TABLE_ID }}
+          APPWRITE_COMMENTS_TABLE_ID: ${{ secrets.APPWRITE_COMMENTS_TABLE_ID }}
+        run: node scripts/build-production.mjs
+
+      - name: Pages'i yapilandir
+        uses: actions/configure-pages@v5
+
+      - name: Yayin paketini yukle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Yayinla
+        id: deployment
+        uses: actions/deploy-pages@v4

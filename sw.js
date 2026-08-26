@@ -1,10 +1,10 @@
-const CACHE_NAME = 'film-oneri-v15';
+const CACHE_NAME = 'film-oneri-v16';
 const urlsToCache = [
     '/',
     '/index.html',
     '/style.css',
     '/app.js',
-    '/appwrite-service.js?v=2',
+    '/appwrite-service.js?v=3',
     '/recommendation-engine.js',
     '/manifest.json',
     '/assets/filmoneri-logo-horizontal.png',
