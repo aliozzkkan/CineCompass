@@ -12,10 +12,18 @@ test('detaylı keşif arayüzü gerekli kontrollere sahip', () => {
         'discoveryCategories',
         'discoveryThemes',
         'applyDeepDiscoveryBtn',
+        'searchSelectedFiltersBtn',
         'clearDeepDiscoveryBtn'
     ]) {
         assert.match(indexSource, new RegExp(`id=["']${id}["']`));
     }
+});
+
+test('aktif filtre satırındaki arama düğmesi seçili filtrelerle keşfi çalıştırıyor', () => {
+    assert.match(indexSource, /id=["']searchSelectedFiltersBtn["']/);
+    assert.match(appSource, /searchSelectedFiltersBtn\.classList\.toggle\('hidden', !hasActiveFilter\)/);
+    assert.match(appSource, /searchSelectedFiltersBtn\.addEventListener\('click', applyDeepDiscovery\)/);
+    assert.match(appSource, /'Filtrelerle Ara', 'Search Filters'/);
 });
 
 test('seçilen FilmÖneri pusula logosu header, favicon ve PWA alanlarında kullanılıyor', () => {
@@ -38,6 +46,16 @@ test('kullanıcı parolaları localStorage yerine Appwrite Auth ile yönetiliyor
     assert.doesNotMatch(appSource, /u\.password/);
     assert.match(appwriteSource, /createEmailPasswordSession/);
     assert.match(appwriteSource, /deleteSession\(\{ sessionId: 'current' \}\)/);
+});
+
+test('üyelik özellikleri Appwrite e-posta doğrulaması tamamlanana kadar kapalı tutuluyor', () => {
+    assert.match(indexSource, /id=["']verificationModal["']/);
+    assert.match(indexSource, /id=["']resendVerificationBtn["']/);
+    assert.match(appwriteSource, /createEmailVerification/);
+    assert.match(appwriteSource, /updateEmailVerification/);
+    assert.match(appSource, /accountUser\?\.emailVerification/);
+    assert.match(appSource, /processEmailVerificationCallback/);
+    assert.match(appSource, /if \(!accountUser\.emailVerification\)/);
 });
 
 test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
@@ -146,6 +164,44 @@ test('film detayında dile göre Türkiye veya ABD izleme sağlayıcıları gös
     assert.match(appSource, /providerData\?\.results\?\.\[regionCode\]/);
     assert.match(appSource, /www\.justwatch\.com\/\$\{currentLanguage === 'en' \? 'us' : 'tr'\}/);
     assert.match(appSource, /renderWatchProviders/);
+});
+
+test('koleksiyona bağlı filmler ayrı seri bölümünde gösteriliyor', () => {
+    for (const id of ['collectionSection', 'collectionTitle', 'collectionName', 'collectionGrid']) {
+        assert.match(indexSource, new RegExp(`id=["']${id}["']`));
+    }
+    assert.match(appSource, /belongs_to_collection\?\.id/);
+    assert.match(appSource, /\/collection\/\$\{movie\.belongs_to_collection\.id\}/);
+    assert.match(appSource, /movie\.id !== currentMovieId/);
+    assert.match(appSource, /displayCollectionMovies/);
+    assert.match(appSource, /Serinin Diğer Filmleri/);
+    assert.match(appSource, /More from the Franchise/);
+});
+
+test('film detayında oyuncular, ekip, anahtar kelimeler, TMDb yorumları ve açık listeler bulunuyor', () => {
+    for (const id of [
+        'creditsSection', 'crewHighlights', 'castGrid', 'keywordsSection', 'keywordList',
+        'tmdbReviewsSection', 'tmdbReviewsList', 'publicListsSection', 'publicListsGrid'
+    ]) {
+        assert.match(indexSource, new RegExp(`id=["']${id}["']`));
+    }
+    assert.match(appSource, /append_to_response=credits,keywords,reviews,lists/);
+    assert.match(appSource, /renderCredits\(movie\.credits\)/);
+    assert.match(appSource, /renderKeywords\(movie\.keywords\)/);
+    assert.match(appSource, /renderTmdbReviews\(movie\.reviews\)/);
+    assert.match(appSource, /renderPublicLists\(movie\.lists\)/);
+    assert.match(appSource, /themoviedb\.org\/person\/\$\{person\.id\}/);
+    assert.match(appSource, /themoviedb\.org\/list\/\$\{list\.id\}/);
+});
+
+test('oyuncu kartı site içi filmografi penceresini açıyor', () => {
+    for (const id of ['personModal', 'personName', 'personBiography', 'personTmdbLink', 'personMoviesGrid']) {
+        assert.match(indexSource, new RegExp(`id=["']${id}["']`));
+    }
+    assert.match(appSource, /openPersonDetails\(person\.id\)/);
+    assert.match(appSource, /\/person\/\$\{personId\}.*append_to_response=movie_credits/);
+    assert.match(appSource, /person\.movie_credits\?\.cast/);
+    assert.match(appSource, /createRelatedMovieCard\(movie, selectedMovie =>/);
 });
 
 test('İngilizce dil modu arayüzü ve TMDb görsel içeriğini en-US ile yeniliyor', () => {

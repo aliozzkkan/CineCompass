@@ -53,6 +53,16 @@ export async function registerAccount({ name, email, password }) {
     return accountClient.get();
 }
 
+export async function sendEmailVerification(redirectUrl) {
+    const accountClient = requireAccount();
+    return accountClient.createEmailVerification({ url: redirectUrl });
+}
+
+export async function confirmEmailVerification({ userId, secret }) {
+    const accountClient = requireAccount();
+    return accountClient.updateEmailVerification({ userId, secret });
+}
+
 export async function loginAccount({ email, password }) {
     const accountClient = requireAccount();
     await accountClient.createEmailPasswordSession({ email, password });

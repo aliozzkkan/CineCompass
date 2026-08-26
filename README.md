@@ -15,7 +15,7 @@ FilmKeşif, kullanıcıların zevklerine ve o anki ruh hallerine göre en uygun 
 -   **👤 Kullanıcı Sistemi:** Appwrite Auth ile güvenli kayıt, giriş ve kalıcı oturum yönetimi.
 -   **⭐ İzleme Listesi & Geçmiş:** Sevdiğiniz filmleri listenize ekleyin ve izlediğiniz içerikleri geçmişinizde görün.
 -   **📱 PWA Desteği:** Uygulamayı telefonunuza veya bilgisayarınıza bir uygulama gibi yükleyin, çevrimdışı önbellek desteğiyle daha hızlı erişin.
--   **🎬 Geniş Detaylar:** Fragmanlar, benzer film önerileri, Stremio bağlantısı ve seçili dile göre Türkiye/ABD için abonelik, ücretsiz, kiralama ve satın alma platformları.
+-   **🎬 Geniş Detaylar:** Oyuncular ve ekip, anahtar kelimeler, TMDb yorumları ve açık listeleri, fragmanlar, serinin diğer filmleri, genel benzer film önerileri, Stremio bağlantısı ve seçili dile göre Türkiye/ABD izleme platformları.
 -   **🔗 Sosyal Paylaşım:** Keşfettiğiniz filmleri Twitter veya WhatsApp üzerinden arkadaşlarınızla paylaşın.
 
 ## 🛠️ Teknolojiler

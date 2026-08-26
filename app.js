@@ -5,12 +5,14 @@ import {
     scoreHybridMovie
 } from './recommendation-engine.js';
 import {
+    confirmEmailVerification,
     getCurrentAccount,
     isAppwriteConfigured,
     loginAccount,
     logoutAccount,
-    registerAccount
-} from './appwrite-service.js';
+    registerAccount,
+    sendEmailVerification
+} from './appwrite-service.js?v=2';
 
 // API Configuration
 const API_KEY = window.FILM_ONERI_CONFIG?.tmdbApiKey?.trim() || '';
@@ -18,6 +20,7 @@ const OMDB_API_KEY = window.FILM_ONERI_RATINGS_CONFIG?.omdbApiKey?.trim() || '';
 const BASE_URL = 'https://api.themoviedb.org/3';
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 const PROVIDER_LOGO_BASE_URL = 'https://image.tmdb.org/t/p/w92';
+const PROFILE_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/original';
 const LANGUAGE_KEY = 'filmOneri_language';
 let currentLanguage = localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'tr';
@@ -64,8 +67,13 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
     'İzleme Listesine Ekle': 'Add to Watchlist', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
+    'FilmÖneri Yorumları': 'FilmÖneri Comments',
     'Yorum Yap': 'Post Comment', 'Benzer Filmler': 'Similar Movies', 'Kayıt Ol': 'Create Account',
     'Hesabın yok mu?': 'Don’t have an account?', 'Zaten hesabın var mı?': 'Already have an account?',
+    'E-postanı doğrula': 'Verify your email',
+    'Doğrulama e-postasını yeniden gönder': 'Resend verification email',
+    'E-posta görünmüyorsa spam klasörünü de kontrol et.': 'If you cannot see the email, check your spam folder too.',
+    'adresine gönderdiğimiz bağlantıya tıkla. E-postanı doğrulamadan üyelik özelliklerini kullanamazsın.': 'Click the link we sent to this address. You cannot use account features until your email is verified.',
     'Kişisel öneri motoru': 'Personal recommendation engine', 'Hangi dünyaları seviyorsun?': 'Which worlds do you love?',
     'Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.': 'Choose 3–12 themes across categories. We’ll shape your movie feed around them.',
     'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile',
@@ -79,7 +87,7 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
     'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
     'Bitiş yılı': 'End year', 'Film hakkında ne düşünüyorsun?': 'What do you think about this movie?',
     'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', "X'te paylaş": 'Share on X',
-    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link'
+    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close'
 };
 
 function applyStaticTranslations() {
@@ -319,10 +327,39 @@ const detailRating = document.getElementById('detailRating');
 const detailRuntime = document.getElementById('detailRuntime');
 const detailOverview = document.getElementById('detailOverview');
 const trailerContainer = document.getElementById('trailerContainer');
+const creditsSection = document.getElementById('creditsSection');
+const creditsTitle = document.getElementById('creditsTitle');
+const crewHighlights = document.getElementById('crewHighlights');
+const castGrid = document.getElementById('castGrid');
+const keywordsSection = document.getElementById('keywordsSection');
+const keywordsTitle = document.getElementById('keywordsTitle');
+const keywordList = document.getElementById('keywordList');
+const tmdbReviewsSection = document.getElementById('tmdbReviewsSection');
+const tmdbReviewsTitle = document.getElementById('tmdbReviewsTitle');
+const tmdbReviewsList = document.getElementById('tmdbReviewsList');
+const publicListsSection = document.getElementById('publicListsSection');
+const publicListsTitle = document.getElementById('publicListsTitle');
+const publicListsGrid = document.getElementById('publicListsGrid');
+const personModal = document.getElementById('personModal');
+const closePersonModalBtn = document.getElementById('closePersonModal');
+const personModalLoading = document.getElementById('personModalLoading');
+const personModalBody = document.getElementById('personModalBody');
+const personPortrait = document.getElementById('personPortrait');
+const personName = document.getElementById('personName');
+const personMeta = document.getElementById('personMeta');
+const personBiography = document.getElementById('personBiography');
+const personTmdbLink = document.getElementById('personTmdbLink');
+const personMoviesTitle = document.getElementById('personMoviesTitle');
+const personMoviesGrid = document.getElementById('personMoviesGrid');
+const collectionSection = document.getElementById('collectionSection');
+const collectionTitle = document.getElementById('collectionTitle');
+const collectionName = document.getElementById('collectionName');
+const collectionGrid = document.getElementById('collectionGrid');
 const similarGrid = document.getElementById('similarGrid');
 const externalRatingsGrid = document.getElementById('externalRatingsGrid');
 const externalLinks = document.getElementById('externalLinks');
 let activeExternalRatingsMovieId = null;
+let activePersonRequestId = null;
 let youtubeApiPromise = null;
 
 function loadYouTubePlayerApi() {
@@ -374,9 +411,12 @@ async function monitorTrailerPlayer(playerId, videoKey, watchUrl) {
 
 // User System
 let currentUser = null;
+let pendingVerificationUser = null;
 const USER_DATA_PREFIX = 'filmOneri_userData_';
 const LEGACY_USERS_KEY = 'filmOneri_users';
 const LEGACY_CURRENT_USER_KEY = 'filmOneri_currentUser';
+const VERIFICATION_SENT_PREFIX = 'filmOneri_verificationSent_';
+const VERIFICATION_RESEND_DELAY = 60 * 1000;
 const TASTE_PROFILE_KEY = 'filmOneri_tasteProfile';
 const MIN_TASTE_SELECTIONS = 3;
 const MAX_TASTE_SELECTIONS = 12;
@@ -418,12 +458,16 @@ function getInitialTasteCategoryId() {
 const loginBtn = document.getElementById('loginBtn');
 const loginModal = document.getElementById('loginModal');
 const registerModal = document.getElementById('registerModal');
+const verificationModal = document.getElementById('verificationModal');
 const closeLoginModal = document.getElementById('closeLoginModal');
 const closeRegisterModal = document.getElementById('closeRegisterModal');
+const closeVerificationModal = document.getElementById('closeVerificationModal');
 const loginForm = document.getElementById('loginForm');
 const registerForm = document.getElementById('registerForm');
 const showRegister = document.getElementById('showRegister');
 const showLogin = document.getElementById('showLogin');
+const verificationEmail = document.getElementById('verificationEmail');
+const resendVerificationBtn = document.getElementById('resendVerificationBtn');
 const userDropdown = document.getElementById('userDropdown');
 const userName = document.getElementById('userName');
 const logoutBtn = document.getElementById('logoutBtn');
@@ -454,8 +498,29 @@ languageToggleBtn?.addEventListener('click', () => {
 async function initUserSystem() {
     scrubLegacyAuthStorage();
     try {
+        const verificationResult = await processEmailVerificationCallback();
         const accountUser = await getCurrentAccount();
-        currentUser = accountUser ? createUserState(accountUser) : null;
+        if (accountUser?.emailVerification) {
+            currentUser = createUserState(accountUser);
+            pendingVerificationUser = null;
+            if (verificationResult === 'success') {
+                showNotification(ui('E-posta doğrulandı. Üyeliğin artık aktif!', 'Email verified. Your account is now active!'));
+            }
+        } else {
+            currentUser = null;
+            pendingVerificationUser = accountUser || null;
+            if (accountUser) {
+                try {
+                    await requestVerificationEmail(accountUser);
+                } catch (error) {
+                    console.error('Appwrite verification email could not be sent:', error);
+                }
+                showVerificationModal(accountUser);
+                if (verificationResult === 'error') {
+                    showNotification(ui('Doğrulama bağlantısı geçersiz veya süresi dolmuş.', 'The verification link is invalid or has expired.'), 'error');
+                }
+            }
+        }
     } catch (error) {
         console.error('Appwrite session could not be loaded:', error);
         currentUser = null;
@@ -469,6 +534,7 @@ async function initUserSystem() {
     });
     closeLoginModal.addEventListener('click', () => hideModal(loginModal));
     closeRegisterModal.addEventListener('click', () => hideModal(registerModal));
+    closeVerificationModal.addEventListener('click', () => hideModal(verificationModal));
     showRegister.addEventListener('click', (e) => {
         e.preventDefault();
         hideModal(loginModal);
@@ -482,18 +548,80 @@ async function initUserSystem() {
 
     loginForm.addEventListener('submit', handleLogin);
     registerForm.addEventListener('submit', handleRegister);
+    resendVerificationBtn.addEventListener('click', handleResendVerification);
     logoutBtn.addEventListener('click', handleLogout);
 
     // Close modal on outside click
     window.addEventListener('click', (e) => {
         if (e.target === loginModal) hideModal(loginModal);
         if (e.target === registerModal) hideModal(registerModal);
+        if (e.target === verificationModal) hideModal(verificationModal);
     });
 
     // User dropdown toggle
     document.addEventListener('click', (e) => {
         if (!e.target.closest('.user-menu')) userDropdown.classList.add('hidden');
     });
+}
+
+function getVerificationRedirectUrl() {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('verifyEmail', '1');
+    return url.toString();
+}
+
+async function processEmailVerificationCallback() {
+    const params = new URLSearchParams(window.location.search);
+    const userId = params.get('userId');
+    const secret = params.get('secret');
+    if (!userId || !secret) return null;
+    try {
+        await confirmEmailVerification({ userId, secret });
+        params.delete('userId');
+        params.delete('secret');
+        params.delete('expire');
+        params.delete('verifyEmail');
+        const query = params.toString();
+        window.history.replaceState({}, document.title, `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+        return 'success';
+    } catch (error) {
+        console.error('Appwrite email verification failed:', error);
+        return 'error';
+    }
+}
+
+async function requestVerificationEmail(accountUser, force = false) {
+    if (!accountUser?.$id || accountUser.emailVerification) return false;
+    const key = `${VERIFICATION_SENT_PREFIX}${accountUser.$id}`;
+    const lastSentAt = Number(localStorage.getItem(key) || 0);
+    if (!force && Date.now() - lastSentAt < VERIFICATION_RESEND_DELAY) return false;
+    await sendEmailVerification(getVerificationRedirectUrl());
+    localStorage.setItem(key, String(Date.now()));
+    return true;
+}
+
+function showVerificationModal(accountUser) {
+    pendingVerificationUser = accountUser;
+    verificationEmail.textContent = accountUser.email || '';
+    showModal(verificationModal);
+}
+
+async function handleResendVerification() {
+    if (!pendingVerificationUser) return;
+    resendVerificationBtn.disabled = true;
+    try {
+        const sent = await requestVerificationEmail(pendingVerificationUser);
+        showNotification(sent
+            ? ui('Doğrulama e-postası yeniden gönderildi.', 'Verification email sent again.')
+            : ui('Yeni e-posta göndermeden önce bir dakika bekle.', 'Please wait one minute before requesting another email.'));
+    } catch (error) {
+        console.error('Appwrite verification email could not be sent:', error);
+        showNotification(ui('Doğrulama e-postası gönderilemedi.', 'Verification email could not be sent.'), 'error');
+    } finally {
+        resendVerificationBtn.disabled = false;
+    }
 }
 
 function getUserDataKey(userId) {
@@ -588,8 +716,27 @@ async function handleLogin(e) {
         return;
     }
     try {
+        const activeAccount = await getCurrentAccount();
+        if (activeAccount) await logoutAccount();
         const accountUser = await loginAccount({ email, password });
+        if (!accountUser.emailVerification) {
+            currentUser = null;
+            pendingVerificationUser = accountUser;
+            hideModal(loginModal);
+            showVerificationModal(accountUser);
+            try {
+                const sent = await requestVerificationEmail(accountUser);
+                showNotification(sent
+                    ? ui('Giriş için önce e-posta adresini doğrula. Yeni bağlantıyı gönderdik.', 'Verify your email before signing in. We sent a new link.')
+                    : ui('Giriş için önce e-posta adresini doğrula.', 'Verify your email address before signing in.'), 'error');
+            } catch (error) {
+                console.error('Appwrite verification email could not be sent:', error);
+                showNotification(ui('Giriş için önce e-posta adresini doğrula.', 'Verify your email address before signing in.'), 'error');
+            }
+            return;
+        }
         currentUser = createUserState(accountUser);
+        pendingVerificationUser = null;
         hideModal(loginModal);
         updateUserUI();
         showNotification(ui('Giriş başarılı!', 'Signed in successfully!'));
@@ -611,11 +758,19 @@ async function handleRegister(e) {
     }
     try {
         const accountUser = await registerAccount({ name, email, password });
-        currentUser = createUserState(accountUser);
+        currentUser = null;
+        pendingVerificationUser = accountUser;
         hideModal(registerModal);
         updateUserUI();
         registerForm.reset();
-        showNotification(ui('Kayıt başarılı! Hoş geldiniz.', 'Account created. Welcome!'));
+        showVerificationModal(accountUser);
+        try {
+            await requestVerificationEmail(accountUser, true);
+            showNotification(ui('Kayıt oluşturuldu. Doğrulama bağlantısını e-postana gönderdik.', 'Account created. We sent a verification link to your email.'));
+        } catch (error) {
+            console.error('Appwrite verification email could not be sent:', error);
+            showNotification(ui('Hesabın oluşturuldu fakat doğrulama e-postası gönderilemedi. Yeniden gönder düğmesini kullan.', 'Your account was created, but the verification email could not be sent. Use the resend button.'), 'error');
+        }
     } catch (error) {
         console.error('Appwrite registration failed:', error);
         const message = error?.code === 409
@@ -795,6 +950,7 @@ const discoveryCategories = document.getElementById('discoveryCategories');
 const discoveryThemes = document.getElementById('discoveryThemes');
 const deepSelectionCount = document.getElementById('deepSelectionCount');
 const applyDeepDiscoveryBtn = document.getElementById('applyDeepDiscoveryBtn');
+const searchSelectedFiltersBtn = document.getElementById('searchSelectedFiltersBtn');
 const clearDeepDiscoveryBtn = document.getElementById('clearDeepDiscoveryBtn');
 const discoveryPopover = document.getElementById('discoveryPopover');
 const closeDiscoveryPopoverBtn = document.getElementById('closeDiscoveryPopover');
@@ -933,15 +1089,22 @@ function toggleDiscoveryTheme(categoryId, themeId) {
 
 function updateDeepDiscoveryControls() {
     const count = selectedDiscoveryThemes.size;
+    const hasAdvancedFilter = Boolean(ratingFilter?.value || runtimeFilter?.value || yearStartFilter?.value || yearEndFilter?.value);
+    const hasActiveFilter = count > 0 || hasAdvancedFilter;
     if (deepSelectionCount) {
         deepSelectionCount.textContent = ui(count === 0 ? '0 seçim' : `${count} seçim`, count === 1 ? '1 selection' : `${count} selections`);
     }
     if (applyDeepDiscoveryBtn) {
-        const hasAdvancedFilter = Boolean(ratingFilter?.value || runtimeFilter?.value || yearStartFilter?.value || yearEndFilter?.value);
-        applyDeepDiscoveryBtn.disabled = count === 0 && !hasAdvancedFilter;
+        applyDeepDiscoveryBtn.disabled = !hasActiveFilter;
         applyDeepDiscoveryBtn.textContent = count > 0
             ? ui(`Filtreleri Uygula · ${count} seçim`, `Apply filters · ${count} selected`)
             : ui('Filtreleri Uygula', 'Apply filters');
+    }
+    if (searchSelectedFiltersBtn) {
+        searchSelectedFiltersBtn.disabled = !hasActiveFilter;
+        searchSelectedFiltersBtn.classList.toggle('hidden', !hasActiveFilter);
+        const label = searchSelectedFiltersBtn.querySelector('span');
+        if (label) label.textContent = ui('Filtrelerle Ara', 'Search Filters');
     }
     renderActiveFilters();
 }
@@ -1403,6 +1566,7 @@ async function applyDeepDiscovery() {
 }
 
 if (applyDeepDiscoveryBtn) applyDeepDiscoveryBtn.addEventListener('click', applyDeepDiscovery);
+if (searchSelectedFiltersBtn) searchSelectedFiltersBtn.addEventListener('click', applyDeepDiscovery);
 if (clearDeepDiscoveryBtn) clearDeepDiscoveryBtn.addEventListener('click', clearDeepDiscovery);
 renderDiscoveryCategories();
 renderDiscoveryThemes();
@@ -2398,6 +2562,269 @@ function renderWatchProviders(providerData) {
     container.append(attribution);
 }
 
+const CREW_ROLE_GROUPS = [
+    { jobs: ['Director'], turkish: 'Yönetmen', english: 'Director', limit: 2 },
+    { jobs: ['Screenplay', 'Writer', 'Story'], turkish: 'Senaryo', english: 'Writing', limit: 3 },
+    { jobs: ['Producer'], turkish: 'Yapımcı', english: 'Producer', limit: 2 },
+    { jobs: ['Director of Photography'], turkish: 'Görüntü Yönetmeni', english: 'Cinematography', limit: 1 },
+    { jobs: ['Original Music Composer'], turkish: 'Müzik', english: 'Music', limit: 1 }
+];
+
+function renderCredits(creditsData) {
+    if (!creditsSection || !creditsTitle || !crewHighlights || !castGrid) return;
+    crewHighlights.replaceChildren();
+    castGrid.replaceChildren();
+    creditsSection.classList.add('hidden');
+
+    const cast = Array.isArray(creditsData?.cast)
+        ? [...creditsData.cast].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)).slice(0, 10)
+        : [];
+    const crew = Array.isArray(creditsData?.crew) ? creditsData.crew : [];
+    if (!cast.length && !crew.length) return;
+
+    creditsTitle.textContent = ui('Oyuncular ve Ekip', 'Cast & Crew');
+    const usedCrewIds = new Set();
+    for (const roleGroup of CREW_ROLE_GROUPS) {
+        const members = crew
+            .filter(member => roleGroup.jobs.includes(member.job) && !usedCrewIds.has(member.id))
+            .slice(0, roleGroup.limit);
+        if (!members.length) continue;
+        members.forEach(member => usedCrewIds.add(member.id));
+
+        const credit = document.createElement('div');
+        credit.className = 'crew-credit';
+        const role = document.createElement('span');
+        role.textContent = ui(roleGroup.turkish, roleGroup.english);
+        const names = document.createElement('strong');
+        names.textContent = members.map(member => member.name).join(', ');
+        credit.append(role, names);
+        crewHighlights.appendChild(credit);
+    }
+
+    for (const person of cast) {
+        const card = document.createElement('button');
+        card.className = 'cast-card';
+        card.type = 'button';
+        card.addEventListener('click', () => openPersonDetails(person.id));
+
+        if (person.profile_path) {
+            const portrait = document.createElement('img');
+            portrait.src = `${PROFILE_IMAGE_BASE_URL}${person.profile_path}`;
+            portrait.alt = person.name;
+            portrait.loading = 'lazy';
+            card.appendChild(portrait);
+        } else {
+            const placeholder = document.createElement('span');
+            placeholder.className = 'cast-card-placeholder';
+            placeholder.innerHTML = '<i class="ph ph-user" aria-hidden="true"></i>';
+            card.appendChild(placeholder);
+        }
+
+        const info = document.createElement('span');
+        info.className = 'cast-card-info';
+        const name = document.createElement('strong');
+        name.textContent = person.name;
+        const character = document.createElement('small');
+        character.textContent = person.character || ui('Oyuncu', 'Cast');
+        info.append(name, character);
+        card.appendChild(info);
+        castGrid.appendChild(card);
+    }
+    creditsSection.classList.remove('hidden');
+}
+
+function formatPersonDate(dateValue) {
+    if (!dateValue) return '';
+    const date = new Date(`${dateValue}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return dateValue;
+    return new Intl.DateTimeFormat(localeCode(), { year: 'numeric', month: 'long', day: 'numeric' }).format(date);
+}
+
+function closePersonDetails() {
+    activePersonRequestId = null;
+    hideModal(personModal);
+}
+
+async function openPersonDetails(personId) {
+    if (!personModal || !personModalLoading || !personModalBody || !personMoviesGrid) return;
+    activePersonRequestId = personId;
+    showModal(personModal);
+    personModalLoading.innerHTML = `<div class="loader"></div><span>${ui('Oyuncu bilgileri yükleniyor...', 'Loading person details...')}</span>`;
+    personModalLoading.classList.remove('hidden');
+    personModalBody.classList.add('hidden');
+    personMoviesGrid.replaceChildren();
+
+    try {
+        const url = `${BASE_URL}/person/${personId}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=movie_credits`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Person details request failed: ${response.status}`);
+        const person = await response.json();
+        if (activePersonRequestId !== personId) return;
+
+        personPortrait.replaceChildren();
+        if (person.profile_path) {
+            const image = document.createElement('img');
+            image.src = `${IMAGE_BASE_URL}${person.profile_path}`;
+            image.alt = person.name;
+            personPortrait.appendChild(image);
+        } else {
+            personPortrait.innerHTML = '<i class="ph ph-user" aria-hidden="true"></i>';
+        }
+
+        personName.textContent = person.name || ui('Oyuncu', 'Person');
+        personMeta.replaceChildren();
+        const metaValues = [
+            person.known_for_department,
+            person.birthday ? ui(`Doğum: ${formatPersonDate(person.birthday)}`, `Born: ${formatPersonDate(person.birthday)}`) : '',
+            person.place_of_birth || ''
+        ].filter(Boolean);
+        metaValues.forEach(value => {
+            const item = document.createElement('span');
+            item.textContent = value;
+            personMeta.appendChild(item);
+        });
+        personBiography.textContent = person.biography || ui(
+            'Bu oyuncu için TMDb’de biyografi bulunmuyor.',
+            'TMDb does not have a biography for this person.'
+        );
+        personTmdbLink.href = `https://www.themoviedb.org/person/${person.id}`;
+        personTmdbLink.textContent = ui("TMDb Profilini Aç ↗", 'Open TMDb Profile ↗');
+        personMoviesTitle.textContent = ui('Öne Çıkan Filmleri', 'Notable Movies');
+
+        const uniqueMovies = new Map();
+        (person.movie_credits?.cast || []).forEach(movie => {
+            if (!movie.id || !movie.title || movie.adult || uniqueMovies.has(movie.id)) return;
+            uniqueMovies.set(movie.id, movie);
+        });
+        const movies = Array.from(uniqueMovies.values())
+            .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || (b.vote_count ?? 0) - (a.vote_count ?? 0))
+            .slice(0, 18);
+
+        if (!movies.length) {
+            const empty = document.createElement('p');
+            empty.className = 'detail-empty-state';
+            empty.textContent = ui('Film bilgisi bulunamadı.', 'No movie credits were found.');
+            personMoviesGrid.appendChild(empty);
+        } else {
+            movies.forEach(movie => personMoviesGrid.appendChild(createRelatedMovieCard(movie, selectedMovie => {
+                closePersonDetails();
+                showMovieDetails(selectedMovie.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            })));
+        }
+
+        personModalLoading.classList.add('hidden');
+        personModalBody.classList.remove('hidden');
+    } catch (error) {
+        console.error(error);
+        if (activePersonRequestId !== personId) return;
+        personModalLoading.innerHTML = `<span>${ui('Oyuncu bilgileri yüklenemedi.', 'Person details could not be loaded.')}</span>`;
+    }
+}
+
+closePersonModalBtn?.addEventListener('click', closePersonDetails);
+personModal?.addEventListener('click', event => {
+    if (event.target === personModal) closePersonDetails();
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && personModal && !personModal.classList.contains('hidden')) closePersonDetails();
+});
+
+function renderKeywords(keywordsData) {
+    if (!keywordsSection || !keywordsTitle || !keywordList) return;
+    keywordList.replaceChildren();
+    keywordsSection.classList.add('hidden');
+    const keywords = Array.isArray(keywordsData?.keywords) ? keywordsData.keywords.slice(0, 18) : [];
+    if (!keywords.length) return;
+
+    keywordsTitle.textContent = ui('Anahtar Kelimeler', 'Keywords');
+    keywords.forEach(keyword => {
+        const chip = document.createElement('span');
+        chip.className = 'keyword-chip';
+        chip.textContent = keyword.name;
+        keywordList.appendChild(chip);
+    });
+    keywordsSection.classList.remove('hidden');
+}
+
+function renderTmdbReviews(reviewsData) {
+    if (!tmdbReviewsSection || !tmdbReviewsTitle || !tmdbReviewsList) return;
+    tmdbReviewsList.replaceChildren();
+    tmdbReviewsSection.classList.add('hidden');
+    const reviews = Array.isArray(reviewsData?.results) ? reviewsData.results.slice(0, 3) : [];
+
+    tmdbReviewsTitle.textContent = ui('TMDb Kullanıcı Yorumları', 'TMDb User Reviews');
+    if (!reviews.length) {
+        const empty = document.createElement('p');
+        empty.className = 'detail-empty-state';
+        empty.textContent = ui(
+            'TMDb’de bu dil için henüz kullanıcı yorumu bulunmuyor.',
+            'TMDb does not have a user review in this language yet.'
+        );
+        tmdbReviewsList.appendChild(empty);
+        tmdbReviewsSection.classList.remove('hidden');
+        return;
+    }
+
+    reviews.forEach(review => {
+        const article = document.createElement('article');
+        article.className = 'tmdb-review-card';
+        const header = document.createElement('div');
+        header.className = 'tmdb-review-header';
+        const author = document.createElement('strong');
+        author.textContent = review.author || ui('TMDb kullanıcısı', 'TMDb user');
+        header.appendChild(author);
+        const ratingValue = review.author_details?.rating;
+        if (Number.isFinite(ratingValue)) {
+            const rating = document.createElement('span');
+            rating.textContent = `${ratingValue}/10`;
+            header.appendChild(rating);
+        }
+        const content = document.createElement('p');
+        content.textContent = review.content || '';
+        article.append(header, content);
+        if (review.url) {
+            const more = document.createElement('a');
+            more.href = review.url;
+            more.target = '_blank';
+            more.rel = 'noopener';
+            more.textContent = ui('Yorumun tamamını TMDb’de oku', 'Read the full review on TMDb');
+            article.appendChild(more);
+        }
+        tmdbReviewsList.appendChild(article);
+    });
+    tmdbReviewsSection.classList.remove('hidden');
+}
+
+function renderPublicLists(listsData) {
+    if (!publicListsSection || !publicListsTitle || !publicListsGrid) return;
+    publicListsGrid.replaceChildren();
+    publicListsSection.classList.add('hidden');
+    const lists = Array.isArray(listsData?.results)
+        ? [...listsData.results]
+            .filter(list => list.id && list.name)
+            .sort((a, b) => (b.item_count ?? 0) - (a.item_count ?? 0))
+            .slice(0, 8)
+        : [];
+    if (!lists.length) return;
+
+    publicListsTitle.textContent = ui('Bu Filmin Yer Aldığı Açık Listeler', 'Public Lists Featuring This Movie');
+    lists.forEach(list => {
+        const card = document.createElement('a');
+        card.className = 'public-list-card';
+        card.href = `https://www.themoviedb.org/list/${list.id}`;
+        card.target = '_blank';
+        card.rel = 'noopener';
+        const name = document.createElement('strong');
+        name.textContent = list.name;
+        const count = document.createElement('span');
+        count.textContent = ui(`${list.item_count || 0} film`, `${list.item_count || 0} movies`);
+        card.append(name, count);
+        publicListsGrid.appendChild(card);
+    });
+    publicListsSection.classList.remove('hidden');
+}
+
 async function showMovieDetails(movieId) {
     document.body.classList.add('details-mode');
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -2408,7 +2835,7 @@ async function showMovieDetails(movieId) {
 
     try {
         // Fetch Details
-        const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}`;
+        const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=credits,keywords,reviews,lists`;
         const detailsRes = await fetch(detailsUrl);
         const movie = await detailsRes.json();
         movieDetails.style.setProperty(
@@ -2420,13 +2847,21 @@ async function showMovieDetails(movieId) {
         // optional source failure never prevents the movie details from opening.
         const videosUrl = `${BASE_URL}/movie/${movieId}/videos?api_key=${API_KEY}&language=en-US`; // Videos often better in English fallback or tr-TR
         const providersUrl = `${BASE_URL}/movie/${movieId}/watch/providers?api_key=${API_KEY}`;
-        const [videosData, providersData] = await Promise.all([
+        const collectionUrl = movie.belongs_to_collection?.id
+            ? `${BASE_URL}/collection/${movie.belongs_to_collection.id}?api_key=${API_KEY}&language=${tmdbLanguage()}`
+            : null;
+        const [videosData, providersData, collectionData] = await Promise.all([
             fetch(videosUrl)
                 .then(response => response.ok ? response.json() : { results: [] })
                 .catch(() => ({ results: [] })),
             fetch(providersUrl)
                 .then(response => response.ok ? response.json() : null)
-                .catch(() => null)
+                .catch(() => null),
+            collectionUrl
+                ? fetch(collectionUrl)
+                    .then(response => response.ok ? response.json() : null)
+                    .catch(() => null)
+                : Promise.resolve(null)
         ]);
 
         // Populate UI
@@ -2437,6 +2872,11 @@ async function showMovieDetails(movieId) {
         detailOverview.textContent = movie.overview || ui('Özet bilgisi bulunmuyor.', 'No overview is available.');
         loadExternalRatings(movie);
         renderWatchProviders(providersData);
+        renderCredits(movie.credits);
+        renderKeywords(movie.keywords);
+        renderTmdbReviews(movie.reviews);
+        renderPublicLists(movie.lists);
+        displayCollectionMovies(collectionData, movie.id);
 
         // Stremio Link
         const stremioContainer = document.getElementById('stremioContainer');
@@ -2667,44 +3107,80 @@ function closeMovieDetails() {
     if (stremioContainer) stremioContainer.innerHTML = '';
     const watchProvidersContainer = document.getElementById('watchProvidersContainer');
     if (watchProvidersContainer) watchProvidersContainer.replaceChildren();
+    renderCredits(null);
+    renderKeywords(null);
+    renderTmdbReviews(null);
+    renderPublicLists(null);
+    if (collectionGrid) collectionGrid.replaceChildren();
+    collectionSection?.classList.add('hidden');
     similarGrid.innerHTML = '';
     sectionTitle.classList.remove('hidden');
     movieGrid.classList.remove('hidden');
 }
 
-function displaySimilarMovies(movies) {
-    similarGrid.innerHTML = '';
-    if (movies.length === 0) {
-        similarGrid.innerHTML = `<p style="color: #666;">${ui('Benzer film bulunamadı.', 'No similar movies found.')}</p>`;
-        return;
-    }
-    movies.forEach(movie => {
-        const card = document.createElement('div');
-        card.className = 'movie-card';
-        const posterPath = movie.poster_path
-            ? `${IMAGE_BASE_URL}${movie.poster_path}`
-            : null;
-        const rating = movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A';
-        const date = movie.release_date ? movie.release_date.split('-')[0] : '';
-        const posterHTML = posterPath
-            ? `<img src="${posterPath}" alt="${movie.title}" class="poster-image">`
-            : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
-        card.innerHTML = `
-            <div class="poster-container">
-                <div class="rating-badge"><span>TMDb</span> ${rating}</div>
-                ${posterHTML}
-            </div>
-            <div class="movie-info">
-                <div class="movie-title" title="${movie.title}">${movie.title}</div>
-                <div class="movie-date">${date}</div>
-            </div>
-        `;
-        card.addEventListener('click', () => {
+function createRelatedMovieCard(movie, onSelect = null) {
+    const card = document.createElement('div');
+    card.className = 'movie-card';
+    const posterPath = movie.poster_path ? `${IMAGE_BASE_URL}${movie.poster_path}` : null;
+    const rating = movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A';
+    const date = movie.release_date ? movie.release_date.split('-')[0] : '';
+    const safeTitle = escapeHTML(movie.title || ui('Başlıksız Film', 'Untitled Movie'));
+    const posterHTML = posterPath
+        ? `<img src="${posterPath}" alt="${safeTitle}" class="poster-image" loading="lazy">`
+        : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
+    card.innerHTML = `
+        <div class="poster-container">
+            <div class="rating-badge"><span>TMDb</span> ${rating}</div>
+            ${posterHTML}
+        </div>
+        <div class="movie-info">
+            <div class="movie-title" title="${safeTitle}">${safeTitle}</div>
+            <div class="movie-date">${date}</div>
+        </div>
+    `;
+    card.addEventListener('click', () => {
+        if (onSelect) {
+            onSelect(movie);
+        } else {
             showMovieDetails(movie.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-        similarGrid.appendChild(card);
+        }
     });
+    return card;
+}
+
+function displayCollectionMovies(collectionData, currentMovieId) {
+    if (!collectionSection || !collectionGrid || !collectionTitle || !collectionName) return;
+    collectionGrid.replaceChildren();
+    collectionSection.classList.add('hidden');
+
+    const collectionMovies = Array.isArray(collectionData?.parts)
+        ? collectionData.parts
+            .filter(movie => movie.id !== currentMovieId)
+            .sort((a, b) => {
+                if (!a.release_date) return 1;
+                if (!b.release_date) return -1;
+                return a.release_date.localeCompare(b.release_date);
+            })
+        : [];
+    if (!collectionMovies.length) return;
+
+    collectionTitle.textContent = ui('Serinin Diğer Filmleri', 'More from the Franchise');
+    collectionName.textContent = collectionData.name || '';
+    collectionMovies.forEach(movie => collectionGrid.appendChild(createRelatedMovieCard(movie)));
+    collectionSection.classList.remove('hidden');
+}
+
+function displaySimilarMovies(movies) {
+    similarGrid.replaceChildren();
+    if (movies.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'related-movies-empty';
+        empty.textContent = ui('Benzer film bulunamadı.', 'No similar movies found.');
+        similarGrid.appendChild(empty);
+        return;
+    }
+    movies.forEach(movie => similarGrid.appendChild(createRelatedMovieCard(movie)));
 }
 
 function showLoading(isLoading) {
