@@ -1,0 +1,11 @@
+{
+  "name": "film-oneri",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/discovery.test.mjs tests/recommendation-engine.test.mjs",
+    "test:integration": "node --test tests/tmdb.integration.test.mjs tests/ratings.integration.test.mjs",
+    "test:all": "node --test tests/*.test.mjs"
+  }
+}

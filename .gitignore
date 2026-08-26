@@ -7,6 +7,9 @@ yarn.lock
 .env
 .env.local
 .env.*.local
+config.local.js
+ratings.local.js
+appwrite.local.js
 
 # IDE
 .vscode/

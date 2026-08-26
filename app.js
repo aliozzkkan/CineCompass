@@ -1,7 +1,277 @@
+import {
+    buildUserSignals,
+    diversifyRecommendations,
+    rankHybridRecommendations,
+    scoreHybridMovie
+} from './recommendation-engine.js';
+import {
+    getCurrentAccount,
+    isAppwriteConfigured,
+    loginAccount,
+    logoutAccount,
+    registerAccount
+} from './appwrite-service.js';
+
 // API Configuration
-const API_KEY = ''; // Lütfen buraya kendi TMDb API anahtarınızı yapıştırın.
+const API_KEY = window.FILM_ONERI_CONFIG?.tmdbApiKey?.trim() || '';
+const OMDB_API_KEY = window.FILM_ONERI_RATINGS_CONFIG?.omdbApiKey?.trim() || '';
 const BASE_URL = 'https://api.themoviedb.org/3';
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
+const PROVIDER_LOGO_BASE_URL = 'https://image.tmdb.org/t/p/w92';
+const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/original';
+const LANGUAGE_KEY = 'filmOneri_language';
+let currentLanguage = localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'tr';
+
+const ui = (turkish, english) => currentLanguage === 'en' ? english : turkish;
+const tmdbLanguage = () => currentLanguage === 'en' ? 'en-US' : 'tr-TR';
+const localeCode = () => currentLanguage === 'en' ? 'en-US' : 'tr-TR';
+const watchRegion = () => currentLanguage === 'en' ? 'US' : 'TR';
+const justWatchCountryUrl = () => `https://www.justwatch.com/${currentLanguage === 'en' ? 'us' : 'tr'}`;
+
+const CATEGORY_EN_LABELS = {
+    horror: 'Horror', 'science-fiction': 'Science Fiction', thriller: 'Thriller', spy: 'Espionage',
+    fantasy: 'Fantasy', crime: 'Crime', comedy: 'Comedy', drama: 'Drama', adventure: 'Adventure', animation: 'Animation'
+};
+
+function titleCase(value) {
+    return String(value || '').replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function getCategoryDisplayLabel(category) {
+    return currentLanguage === 'en' ? CATEGORY_EN_LABELS[category.id] || titleCase(category.id) : category.label;
+}
+
+function getThemeDisplayLabel(theme) {
+    return currentLanguage === 'en' ? titleCase(theme.keyword) : theme.label;
+}
+
+const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
+    'Ana Sayfa': 'Home', 'Keşfet': 'Discover', 'Listelerim': 'My Lists', 'Zevk Profilim': 'Taste Profile', 'Bul': 'Search',
+    'Geçmişim': 'History',
+    'Giriş': 'Sign In', 'Giriş Yap': 'Sign In', 'Çıkış Yap': 'Sign Out', 'ÖNE ÇIKAN ÖNERİ': 'FEATURED PICK',
+    'Sana Özel Bir Film': 'A Film Picked for You', 'Film': 'Movie', 'Keşif': 'Discovery',
+    'Seçimlerine göre hazırlanan sinematik öneriler burada seni bekliyor.': 'Cinematic recommendations shaped around your choices are waiting here.',
+    'ÖNERİYİ GÖR': 'VIEW PICK', 'İZLEME LİSTEME EKLE': 'ADD TO WATCHLIST', 'Fragmanı izle': 'Watch trailer',
+    'DETAYLI KEŞİF': 'DEEP DISCOVERY', 'Türleri birleştir, tam aradığın filmi bul.': 'Combine genres and find exactly the movie you want.',
+    'Filtreleri temizle': 'Clear filters', 'Tüm türler': 'All genres', 'Tüm Türler': 'All Genres', 'Tüm Yıllar': 'All Years',
+    'Filtrele': 'Filter', 'TMDb Önerileri': 'TMDb Recommendations', 'Zevkimi Belirle': 'Set My Taste', 'Alt türler': 'Subgenres',
+    'Gelişmiş filtreler': 'Advanced filters', 'Puan alt sınırı': 'Minimum rating', 'Tümü': 'Any',
+    'En az 8.0': 'At least 8.0', 'En az 7.0': 'At least 7.0', 'En az 6.0': 'At least 6.0', 'En az 5.0': 'At least 5.0',
+    'Yıl aralığı': 'Year range', 'Film süresi': 'Runtime', '90 dk ve altı': '90 min or less',
+    '120 dk ve altı': '120 min or less', '150 dk ve altı': '150 min or less', 'Temizle': 'Clear',
+    'Filtreleri Uygula': 'Apply filters', 'Aktif filtreler:': 'Active filters:', 'Henüz filtre seçilmedi': 'No filters selected',
+    'SANA ÖZEL FİLMLER': 'MOVIES FOR YOU', 'Kartlara tıklayarak ayrıntıları gör': 'Select a card to view details',
+    'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
+    'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
+    'İzleme Listesine Ekle': 'Add to Watchlist', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
+    'Yorum Yap': 'Post Comment', 'Benzer Filmler': 'Similar Movies', 'Kayıt Ol': 'Create Account',
+    'Hesabın yok mu?': 'Don’t have an account?', 'Zaten hesabın var mı?': 'Already have an account?',
+    'Kişisel öneri motoru': 'Personal recommendation engine', 'Hangi dünyaları seviyorsun?': 'Which worlds do you love?',
+    'Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.': 'Choose 3–12 themes across categories. We’ll shape your movie feed around them.',
+    'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile',
+    'FilmÖneri — TMDb verileriyle desteklenmektedir.': 'FilmÖneri — Powered by TMDb data.'
+}));
+
+const ATTRIBUTE_EN_TRANSLATIONS = {
+    'Ana navigasyon': 'Main navigation', 'FilmÖneri ana sayfa': 'FilmÖneri home', 'Film ara': 'Search movies',
+    'Film, dizi veya oyuncu ara...': 'Search movies, series or actors...', 'Rastgele film': 'Random movie',
+    'İzleme listem': 'My watchlist', 'Dili değiştir': 'Change language', 'Film türleri': 'Movie genres',
+    'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
+    'Bitiş yılı': 'End year', 'Film hakkında ne düşünüyorsun?': 'What do you think about this movie?',
+    'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', "X'te paylaş": 'Share on X',
+    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link'
+};
+
+function applyStaticTranslations() {
+    document.documentElement.lang = currentLanguage;
+    document.title = ui('FilmÖneri — Detaylı Film Keşfi', 'FilmÖneri — Advanced Movie Discovery');
+    document.querySelector('meta[name="description"]')?.setAttribute('content', ui(
+        'Türleri ve alt türleri birleştirerek tam aradığın filmi keşfet.',
+        'Combine genres and subgenres to discover exactly the movie you want.'
+    ));
+    if (currentLanguage !== 'en') return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => {
+        if (node.parentElement?.closest('script, style')) return;
+        const trimmed = node.nodeValue.trim();
+        const replacement = STATIC_EN_TRANSLATIONS.get(trimmed);
+        if (replacement) node.nodeValue = node.nodeValue.replace(trimmed, replacement);
+    });
+    document.querySelectorAll('[placeholder], [aria-label], [title]').forEach(element => {
+        ['placeholder', 'aria-label', 'title'].forEach(attribute => {
+            const value = element.getAttribute(attribute);
+            if (value && ATTRIBUTE_EN_TRANSLATIONS[value]) element.setAttribute(attribute, ATTRIBUTE_EN_TRANSLATIONS[value]);
+        });
+    });
+}
+
+const DISCOVERY_ICON_CLASSES = {
+    horror: 'ph-mask-happy',
+    'science-fiction': 'ph-planet',
+    thriller: 'ph-detective',
+    spy: 'ph-identification-badge',
+    fantasy: 'ph-magic-wand',
+    crime: 'ph-fingerprint',
+    comedy: 'ph-smiley',
+    drama: 'ph-masks-theater',
+    adventure: 'ph-compass',
+    animation: 'ph-sparkle'
+};
+
+// TMDb'nin geniş tür listesini daha anlamlı keşif başlıklarına böler.
+// `keyword` değerleri TMDb keyword aramasında İngilizce kullanılır; kimlikler
+// çalışma anında çözülür ve aynı oturum boyunca önbelleğe alınır.
+const DISCOVERY_TAXONOMY = [
+    {
+        id: 'horror', label: 'Korku', icon: '👻', genreId: 27,
+        themes: [
+            ['psychological-horror', 'Psikolojik', 'psychological horror'],
+            ['supernatural-horror', 'Doğaüstü', 'supernatural horror'],
+            ['slasher', 'Slasher', 'slasher'],
+            ['zombie', 'Zombi', 'zombie'],
+            ['vampire', 'Vampir', 'vampire'],
+            ['found-footage', 'Buluntu Kayıt', 'found footage'],
+            ['folk-horror', 'Folk Korku', 'folk horror'],
+            ['body-horror', 'Beden Korkusu', 'body horror'],
+            ['cosmic-horror', 'Kozmik Korku', 'cosmic horror'],
+            ['haunted-house', 'Lanetli Ev', 'haunted house'],
+            ['creature-feature', 'Yaratık', 'monster'],
+            ['survival-horror', 'Hayatta Kalma', 'survival horror']
+        ]
+    },
+    {
+        id: 'science-fiction', label: 'Bilim Kurgu', icon: '🚀', genreId: 878,
+        themes: [
+            ['time-travel', 'Zaman Yolculuğu', 'time travel'],
+            ['space-exploration', 'Uzay Keşfi', 'space exploration'],
+            ['alien-invasion', 'Uzaylı İstilası', 'alien invasion'],
+            ['cyberpunk', 'Cyberpunk', 'cyberpunk'],
+            ['artificial-intelligence', 'Yapay Zekâ', 'artificial intelligence'],
+            ['dystopia', 'Distopya', 'dystopia'],
+            ['post-apocalypse', 'Kıyamet Sonrası', 'post-apocalyptic future'],
+            ['parallel-universe', 'Paralel Evren', 'parallel universe'],
+            ['robot', 'Robotlar', 'robot'],
+            ['space-opera', 'Uzay Operası', 'space opera'],
+            ['genetic-engineering', 'Genetik Deneyler', 'genetic engineering'],
+            ['virtual-reality', 'Sanal Gerçeklik', 'virtual reality']
+        ]
+    },
+    {
+        id: 'thriller', label: 'Gerilim', icon: '🕵️', genreId: 53,
+        themes: [
+            ['psychological-thriller', 'Psikolojik', 'psychological thriller'],
+            ['conspiracy', 'Komplo', 'conspiracy'],
+            ['hostage', 'Rehine', 'hostage'],
+            ['espionage', 'Casusluk', 'espionage'],
+            ['serial-killer', 'Seri Katil', 'serial killer'],
+            ['survival', 'Hayatta Kalma', 'survival'],
+            ['revenge', 'İntikam', 'revenge'],
+            ['political-thriller', 'Politik', 'political thriller'],
+            ['home-invasion', 'Ev İstilası', 'home invasion'],
+            ['missing-person', 'Kayıp Kişi', 'missing person']
+        ]
+    },
+    {
+        id: 'spy', label: 'Casusluk', icon: '🪪', genreId: 53,
+        themes: [
+            ['political-espionage', 'Politik Casusluk', 'political thriller'],
+            ['cold-war', 'Soğuk Savaş', 'cold war'],
+            ['tech-espionage', 'Teknoloji Casusluğu', 'hacking'],
+            ['intelligence-agency', 'İstihbarat Teşkilatları', 'intelligence agency'],
+            ['covert-operation', 'Gizli Operasyonlar', 'covert operation'],
+            ['double-agent', 'Çifte Ajan', 'double agent'],
+            ['cyber-espionage', 'Siber Casusluk', 'cybercrime'],
+            ['spy-comedy', 'Casusluk Komedisi', 'spy comedy']
+        ]
+    },
+    {
+        id: 'fantasy', label: 'Fantastik', icon: '🐉', genreId: 14,
+        themes: [
+            ['high-fantasy', 'Epik Fantastik', 'high fantasy'],
+            ['dark-fantasy', 'Karanlık Fantastik', 'dark fantasy'],
+            ['urban-fantasy', 'Şehir Fantastiği', 'urban fantasy'],
+            ['magic', 'Büyü', 'magic'],
+            ['mythology', 'Mitoloji', 'mythology'],
+            ['dragon', 'Ejderhalar', 'dragon'],
+            ['fairy-tale', 'Masal', 'fairy tale'],
+            ['sword-and-sorcery', 'Kılıç ve Büyü', 'sword and sorcery'],
+            ['afterlife', 'Ölümden Sonra', 'afterlife']
+        ]
+    },
+    {
+        id: 'crime', label: 'Suç', icon: '🔍', genreId: 80,
+        themes: [
+            ['heist', 'Soygun', 'heist'],
+            ['mafia', 'Mafya', 'mafia'],
+            ['detective', 'Dedektif', 'detective'],
+            ['true-crime', 'Gerçek Suç', 'true crime'],
+            ['courtroom', 'Mahkeme', 'courtroom'],
+            ['organized-crime', 'Organize Suç', 'organized crime'],
+            ['prison', 'Hapishane', 'prison'],
+            ['corruption', 'Yolsuzluk', 'corruption'],
+            ['drug-cartel', 'Uyuşturucu Karteli', 'drug cartel']
+        ]
+    },
+    {
+        id: 'comedy', label: 'Komedi', icon: '😂', genreId: 35,
+        themes: [
+            ['dark-comedy', 'Kara Mizah', 'dark comedy'],
+            ['romantic-comedy', 'Romantik Komedi', 'romantic comedy'],
+            ['satire', 'Hiciv', 'satire'],
+            ['parody', 'Parodi', 'parody'],
+            ['buddy-comedy', 'Kanka Komedisi', 'buddy comedy'],
+            ['mockumentary', 'Sahte Belgesel', 'mockumentary'],
+            ['coming-of-age', 'Büyüme Hikâyesi', 'coming of age'],
+            ['road-trip', 'Yolculuk', 'road trip'],
+            ['workplace-comedy', 'İş Yeri', 'workplace comedy']
+        ]
+    },
+    {
+        id: 'drama', label: 'Dram', icon: '🎭', genreId: 18,
+        themes: [
+            ['family-drama', 'Aile', 'family drama'],
+            ['coming-of-age-drama', 'Büyüme', 'coming of age'],
+            ['social-issues', 'Toplumsal', 'social issues'],
+            ['biography', 'Biyografi', 'biography'],
+            ['addiction', 'Bağımlılık', 'addiction'],
+            ['grief', 'Yas ve Kayıp', 'grief'],
+            ['forbidden-love', 'Yasak Aşk', 'forbidden love'],
+            ['sports-drama', 'Spor', 'sport'],
+            ['music-drama', 'Müzik', 'musician']
+        ]
+    },
+    {
+        id: 'adventure', label: 'Macera', icon: '🧭', genreId: 12,
+        themes: [
+            ['treasure-hunt', 'Hazine Avı', 'treasure hunt'],
+            ['expedition', 'Keşif Gezisi', 'expedition'],
+            ['jungle', 'Orman', 'jungle'],
+            ['sea-adventure', 'Deniz Yolculuğu', 'sea adventure'],
+            ['desert', 'Çöl', 'desert'],
+            ['mountain', 'Dağcılık', 'mountain'],
+            ['island', 'Issız Ada', 'island'],
+            ['pirate', 'Korsanlar', 'pirate']
+        ]
+    },
+    {
+        id: 'animation', label: 'Animasyon', icon: '🎨', genreId: 16,
+        themes: [
+            ['anime', 'Anime', 'anime'],
+            ['stop-motion', 'Stop Motion', 'stop motion'],
+            ['adult-animation', 'Yetişkin Animasyonu', 'adult animation'],
+            ['musical-animation', 'Müzikal', 'musical'],
+            ['animal', 'Hayvanlar', 'anthropomorphic animal'],
+            ['superhero-animation', 'Süper Kahraman', 'superhero'],
+            ['family-animation', 'Aile', 'family'],
+            ['fantasy-animation', 'Fantastik', 'magic']
+        ]
+    }
+].map(category => ({
+    ...category,
+    themes: category.themes.map(([id, label, keyword]) => ({ id, label, keyword }))
+}));
 
 // Algorithm Selection
 let useContentBasedAlgorithm = false; // false = TMDb recommendations, true = content-based
@@ -23,6 +293,21 @@ const sectionTitle = document.getElementById('sectionTitle');
 const loading = document.getElementById('loading');
 const errorDiv = document.getElementById('error');
 const searchSuggestions = document.getElementById('searchSuggestions');
+const searchToggleBtn = document.getElementById('searchToggleBtn');
+const headerSearch = document.querySelector('.header-search');
+const heroBackdrop = document.getElementById('heroBackdrop');
+const featuredTitle = document.getElementById('featuredTitle');
+const featuredYear = document.getElementById('featuredYear');
+const featuredRuntime = document.getElementById('featuredRuntime');
+const featuredGenres = document.getElementById('featuredGenres');
+const featuredOverview = document.getElementById('featuredOverview');
+const featuredTmdbRating = document.getElementById('featuredTmdbRating');
+const featuredImdbRating = document.getElementById('featuredImdbRating');
+const featuredDetailBtn = document.getElementById('featuredDetailBtn');
+const featuredWatchlistBtn = document.getElementById('featuredWatchlistBtn');
+const featuredTrailerBtn = document.getElementById('featuredTrailerBtn');
+let currentFeaturedMovie = null;
+let currentFeaturedTrailerKey = null;
 
 // Details Elements
 const movieDetails = document.getElementById('movie-details');
@@ -35,11 +320,99 @@ const detailRuntime = document.getElementById('detailRuntime');
 const detailOverview = document.getElementById('detailOverview');
 const trailerContainer = document.getElementById('trailerContainer');
 const similarGrid = document.getElementById('similarGrid');
+const externalRatingsGrid = document.getElementById('externalRatingsGrid');
+const externalLinks = document.getElementById('externalLinks');
+let activeExternalRatingsMovieId = null;
+let youtubeApiPromise = null;
+
+function loadYouTubePlayerApi() {
+    if (window.YT?.Player) return Promise.resolve(window.YT);
+    if (youtubeApiPromise) return youtubeApiPromise;
+    youtubeApiPromise = new Promise(resolve => {
+        const previousReadyHandler = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => {
+            if (typeof previousReadyHandler === 'function') previousReadyHandler();
+            resolve(window.YT);
+        };
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        document.head.appendChild(script);
+    });
+    return youtubeApiPromise;
+}
+
+function renderTrailerEmbedFallback(videoKey, watchUrl) {
+    if (!trailerContainer || trailerContainer.dataset.videoKey !== videoKey) return;
+    trailerContainer.innerHTML = `
+        <a class="trailer-preview" href="${watchUrl}" target="_blank" rel="noopener">
+            <img src="https://i.ytimg.com/vi/${encodeURIComponent(videoKey)}/hqdefault.jpg" alt="${escapeHTML(ui('Fragman önizlemesi', 'Trailer preview'))}">
+            <span class="trailer-preview-play"><i class="ph-fill ph-play"></i></span>
+            <span class="trailer-preview-message">
+                <strong>${ui('YouTube bu tarayıcıda gömülü oynatmayı engelledi', 'YouTube blocked embedded playback in this browser')}</strong>
+                <small>${ui("Fragmanı YouTube'da aç", 'Open the trailer on YouTube')}</small>
+            </span>
+        </a>
+    `;
+}
+
+async function monitorTrailerPlayer(playerId, videoKey, watchUrl) {
+    try {
+        const YouTube = await loadYouTubePlayerApi();
+        if (!document.getElementById(playerId)) return;
+        new YouTube.Player(playerId, {
+            events: {
+                onError: event => {
+                    if ([101, 150, 153].includes(event.data)) renderTrailerEmbedFallback(videoKey, watchUrl);
+                }
+            }
+        });
+    } catch (error) {
+        console.warn('YouTube player monitoring unavailable:', error);
+    }
+}
 
 // User System
 let currentUser = null;
-const USERS_KEY = 'filmOneri_users';
-const CURRENT_USER_KEY = 'filmOneri_currentUser';
+const USER_DATA_PREFIX = 'filmOneri_userData_';
+const LEGACY_USERS_KEY = 'filmOneri_users';
+const LEGACY_CURRENT_USER_KEY = 'filmOneri_currentUser';
+const TASTE_PROFILE_KEY = 'filmOneri_tasteProfile';
+const MIN_TASTE_SELECTIONS = 3;
+const MAX_TASTE_SELECTIONS = 12;
+
+let tasteProfile = loadTasteProfile();
+let draftTasteProfile = new Set(tasteProfile);
+let activeTasteCategoryId = getInitialTasteCategoryId();
+
+function loadTasteProfile() {
+    try {
+        const savedProfile = JSON.parse(localStorage.getItem(TASTE_PROFILE_KEY) || '[]');
+        return Array.isArray(savedProfile) ? savedProfile.filter(isValidTastePreference) : [];
+    } catch {
+        return [];
+    }
+}
+
+function isValidTastePreference(preferenceKey) {
+    if (typeof preferenceKey !== 'string') return false;
+    const [categoryId, themeId] = preferenceKey.split(':');
+    return DISCOVERY_TAXONOMY.some(category =>
+        category.id === categoryId && category.themes.some(theme => theme.id === themeId)
+    );
+}
+
+function getTastePreference(preferenceKey) {
+    const [categoryId, themeId] = preferenceKey.split(':');
+    const category = DISCOVERY_TAXONOMY.find(item => item.id === categoryId);
+    const theme = category?.themes.find(item => item.id === themeId);
+    return category && theme ? { category, theme, key: preferenceKey } : null;
+}
+
+function getInitialTasteCategoryId() {
+    const firstPreference = tasteProfile.map(getTastePreference).find(Boolean);
+    return firstPreference?.category.id || DISCOVERY_TAXONOMY[0].id;
+}
 
 // User Elements
 const loginBtn = document.getElementById('loginBtn');
@@ -56,18 +429,44 @@ const userName = document.getElementById('userName');
 const logoutBtn = document.getElementById('logoutBtn');
 const watchlistLink = document.getElementById('watchlistLink');
 const historyLink = document.getElementById('historyLink');
+const tasteProfileBtn = document.getElementById('tasteProfileBtn');
+const tasteProfileModal = document.getElementById('tasteProfileModal');
+const closeTasteProfileModal = document.getElementById('closeTasteProfileModal');
+const tasteCategoryTabs = document.getElementById('tasteCategoryTabs');
+const tasteThemeGrid = document.getElementById('tasteThemeGrid');
+const tasteProfileCount = document.getElementById('tasteProfileCount');
+const saveTasteProfileBtn = document.getElementById('saveTasteProfileBtn');
+const resetTasteProfileBtn = document.getElementById('resetTasteProfileBtn');
+const personalizedCtaBtn = document.getElementById('personalizedCtaBtn');
+const personalizedBannerTitle = document.getElementById('personalizedBannerTitle');
+const personalizedBannerText = document.getElementById('personalizedBannerText');
+const languageToggleBtn = document.getElementById('languageToggleBtn');
+const languageLabel = document.getElementById('languageLabel');
+
+applyStaticTranslations();
+if (languageLabel) languageLabel.textContent = currentLanguage.toUpperCase();
+languageToggleBtn?.addEventListener('click', () => {
+    localStorage.setItem(LANGUAGE_KEY, currentLanguage === 'tr' ? 'en' : 'tr');
+    window.location.reload();
+});
 
 // Initialize User System
-function initUserSystem() {
-    // Check for logged in user
-    const savedUser = localStorage.getItem(CURRENT_USER_KEY);
-    if (savedUser) {
-        currentUser = JSON.parse(savedUser);
-        updateUserUI();
+async function initUserSystem() {
+    scrubLegacyAuthStorage();
+    try {
+        const accountUser = await getCurrentAccount();
+        currentUser = accountUser ? createUserState(accountUser) : null;
+    } catch (error) {
+        console.error('Appwrite session could not be loaded:', error);
+        currentUser = null;
     }
+    updateUserUI();
 
     // Event Listeners
-    loginBtn.addEventListener('click', () => showModal(loginModal));
+    loginBtn.addEventListener('click', () => {
+        if (currentUser) userDropdown.classList.toggle('hidden');
+        else showModal(loginModal);
+    });
     closeLoginModal.addEventListener('click', () => hideModal(loginModal));
     closeRegisterModal.addEventListener('click', () => hideModal(registerModal));
     showRegister.addEventListener('click', (e) => {
@@ -92,18 +491,84 @@ function initUserSystem() {
     });
 
     // User dropdown toggle
-    if (currentUser) {
-        loginBtn.addEventListener('click', () => {
-            userDropdown.classList.toggle('hidden');
-        });
-        
-        // Close dropdown when clicking outside
-        document.addEventListener('click', (e) => {
-            if (!e.target.closest('.user-menu')) {
-                userDropdown.classList.add('hidden');
-            }
-        });
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.user-menu')) userDropdown.classList.add('hidden');
+    });
+}
+
+function getUserDataKey(userId) {
+    return `${USER_DATA_PREFIX}${userId}`;
+}
+
+function scrubLegacyAuthStorage() {
+    try {
+        const legacyUsers = JSON.parse(localStorage.getItem(LEGACY_USERS_KEY) || '[]');
+        if (Array.isArray(legacyUsers) && legacyUsers.length) {
+            const safeUsers = legacyUsers.map(({ password: _removedPassword, ...user }) => user);
+            localStorage.setItem(LEGACY_USERS_KEY, JSON.stringify(safeUsers));
+        }
+    } catch {
+        localStorage.removeItem(LEGACY_USERS_KEY);
     }
+    localStorage.removeItem(LEGACY_CURRENT_USER_KEY);
+}
+
+function takeLegacyUserData(email) {
+    try {
+        const legacyUsers = JSON.parse(localStorage.getItem(LEGACY_USERS_KEY) || '[]');
+        if (!Array.isArray(legacyUsers)) return {};
+        const legacyIndex = legacyUsers.findIndex(user => user.email?.toLowerCase() === email?.toLowerCase());
+        if (legacyIndex === -1) return {};
+        const [legacyUser] = legacyUsers.splice(legacyIndex, 1);
+        if (legacyUsers.length) localStorage.setItem(LEGACY_USERS_KEY, JSON.stringify(legacyUsers));
+        else localStorage.removeItem(LEGACY_USERS_KEY);
+        return {
+            watchlist: legacyUser.watchlist,
+            ratings: legacyUser.ratings,
+            history: legacyUser.history
+        };
+    } catch {
+        return {};
+    }
+}
+
+function createUserState(accountUser) {
+    let localData = {};
+    let migratedLegacyData = false;
+    try {
+        localData = JSON.parse(localStorage.getItem(getUserDataKey(accountUser.$id)) || '{}');
+    } catch {
+        localData = {};
+    }
+    if (!Object.keys(localData).length) {
+        localData = takeLegacyUserData(accountUser.email);
+        migratedLegacyData = Object.keys(localData).length > 0;
+    }
+    const userState = {
+        id: accountUser.$id,
+        name: accountUser.name || accountUser.email?.split('@')[0] || ui('Kullanıcı', 'User'),
+        email: accountUser.email,
+        watchlist: Array.isArray(localData.watchlist) ? localData.watchlist : [],
+        ratings: localData.ratings && typeof localData.ratings === 'object' ? localData.ratings : {},
+        history: Array.isArray(localData.history) ? localData.history : []
+    };
+    if (migratedLegacyData) {
+        localStorage.setItem(getUserDataKey(accountUser.$id), JSON.stringify({
+            watchlist: userState.watchlist,
+            ratings: userState.ratings,
+            history: userState.history
+        }));
+    }
+    return userState;
+}
+
+function persistCurrentUserData() {
+    if (!currentUser) return;
+    localStorage.setItem(getUserDataKey(currentUser.id), JSON.stringify({
+        watchlist: currentUser.watchlist,
+        ratings: currentUser.ratings,
+        history: currentUser.history
+    }));
 }
 
 function showModal(modal) {
@@ -114,83 +579,108 @@ function hideModal(modal) {
     modal.classList.add('hidden');
 }
 
-function handleLogin(e) {
+async function handleLogin(e) {
     e.preventDefault();
     const email = document.getElementById('loginEmail').value;
     const password = document.getElementById('loginPassword').value;
-
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    const user = users.find(u => u.email === email && u.password === password);
-
-    if (user) {
-        currentUser = user;
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
+    if (!isAppwriteConfigured()) {
+        showNotification(ui('Appwrite henüz yapılandırılmadı.', 'Appwrite is not configured yet.'), 'error');
+        return;
+    }
+    try {
+        const accountUser = await loginAccount({ email, password });
+        currentUser = createUserState(accountUser);
         hideModal(loginModal);
         updateUserUI();
-        showNotification('Giriş başarılı!');
-    } else {
-        showNotification('E-posta veya şifre hatalı!', 'error');
+        showNotification(ui('Giriş başarılı!', 'Signed in successfully!'));
+        loginForm.reset();
+    } catch (error) {
+        console.error('Appwrite login failed:', error);
+        showNotification(ui('E-posta veya şifre hatalı!', 'Incorrect email or password!'), 'error');
     }
 }
 
-function handleRegister(e) {
+async function handleRegister(e) {
     e.preventDefault();
     const name = document.getElementById('registerName').value;
     const email = document.getElementById('registerEmail').value;
     const password = document.getElementById('registerPassword').value;
-
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    
-    if (users.find(u => u.email === email)) {
-        showNotification('Bu e-posta adresi zaten kayıtlı!', 'error');
+    if (!isAppwriteConfigured()) {
+        showNotification(ui('Appwrite henüz yapılandırılmadı.', 'Appwrite is not configured yet.'), 'error');
         return;
     }
-
-    const newUser = {
-        id: Date.now(),
-        name,
-        email,
-        password,
-        watchlist: [],
-        ratings: {},
-        history: [],
-        createdAt: new Date().toISOString()
-    };
-
-    users.push(newUser);
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
-    
-    currentUser = newUser;
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(newUser));
-    
-    hideModal(registerModal);
-    updateUserUI();
-    showNotification('Kayıt başarılı! Hoş geldiniz.');
+    try {
+        const accountUser = await registerAccount({ name, email, password });
+        currentUser = createUserState(accountUser);
+        hideModal(registerModal);
+        updateUserUI();
+        registerForm.reset();
+        showNotification(ui('Kayıt başarılı! Hoş geldiniz.', 'Account created. Welcome!'));
+    } catch (error) {
+        console.error('Appwrite registration failed:', error);
+        const message = error?.code === 409
+            ? ui('Bu e-posta adresi zaten kayıtlı!', 'This email address is already registered!')
+            : ui('Kayıt oluşturulamadı. Bilgilerinizi kontrol edin.', 'Account could not be created. Check your details.');
+        showNotification(message, 'error');
+    }
 }
 
-function handleLogout() {
-    currentUser = null;
-    localStorage.removeItem(CURRENT_USER_KEY);
-    userDropdown.classList.add('hidden');
-    updateUserUI();
-    showNotification('Çıkış yapıldı.');
+async function handleLogout() {
+    try {
+        await logoutAccount();
+        currentUser = null;
+        userDropdown.classList.add('hidden');
+        updateUserUI();
+        showNotification(ui('Çıkış yapıldı.', 'Signed out.'));
+    } catch (error) {
+        console.error('Appwrite logout failed:', error);
+        showNotification(ui('Çıkış yapılamadı.', 'Could not sign out.'), 'error');
+    }
 }
 
 function updateUserUI() {
     if (currentUser) {
-        loginBtn.textContent = currentUser.name;
+        loginBtn.innerHTML = `<span class="profile-avatar"><i class="ph ph-user"></i></span><span>${escapeHTML(currentUser.name)}</span><i class="ph ph-caret-down"></i>`;
         userName.textContent = currentUser.name;
-        loginBtn.onclick = () => userDropdown.classList.toggle('hidden');
     } else {
-        loginBtn.textContent = 'Giriş Yap';
-        loginBtn.onclick = () => showModal(loginModal);
+        loginBtn.innerHTML = `<span class="profile-avatar"><i class="ph ph-user"></i></span><span>${ui('Giriş Yap', 'Sign In')}</span><i class="ph ph-caret-down"></i>`;
     }
+}
+
+function localizeRuntimeText(message) {
+    if (currentLanguage !== 'en' || !message) return message;
+    const messages = {
+        'Kişisel öneriler için config.local.js dosyasına TMDb API anahtarınızı ekleyin.': 'Add your TMDb API key to config.local.js for personalized recommendations.',
+        'Zevk profiline uygun film bulunamadı. Profiline farklı temalar eklemeyi dene.': 'No movies matched your taste profile. Try adding different themes.',
+        'Kişisel öneriler hazırlanamadı. Bağlantını ve API anahtarını kontrol et.': 'Personalized recommendations could not be prepared. Check your connection and API key.',
+        'Detaylı keşif için config.local.js dosyasına TMDb API anahtarınızı ekleyin.': 'Add your TMDb API key to config.local.js for deep discovery.',
+        'Filtrelere uygun film bulunamadı.': 'No movies matched these filters.',
+        'Filtreleme sırasında bir hata oluştu.': 'An error occurred while filtering.',
+        'Rastgele film seçilirken hata oluştu.': 'An error occurred while choosing a random movie.',
+        'Filmler yüklenirken hata oluştu.': 'An error occurred while loading movies.',
+        'İzleme listesi için giriş yapmalısınız.': 'Please sign in to use your watchlist.',
+        'Önce giriş yapmalısınız!': 'Please sign in first!',
+        'Lütfen config.local.js dosyasına kendi TMDb API anahtarınızı ekleyin.': 'Please add your TMDb API key to config.local.js.',
+        'Bir hata oluştu. Lütfen internet bağlantınızı veya API anahtarınızı kontrol edin.': 'Something went wrong. Check your internet connection or API key.',
+        'Öneriler alınırken bir hata oluştu.': 'An error occurred while loading recommendations.',
+        'Film detayları alınamadı.': 'Movie details could not be loaded.',
+        'İçerik bazlı öneriler hesaplanırken hata oluştu.': 'An error occurred while calculating content-based recommendations.',
+        'Liste oluşturuldu!': 'List created!', 'Listeye eklendi!': 'Added to list!'
+    };
+    if (messages[message]) return messages[message];
+    let match = message.match(/^"(.+)" için sonuç bulunamadı\.$/);
+    if (match) return `No results found for “${match[1]}”.`;
+    match = message.match(/^(.+) için benzer film önerisi bulunamadı\.$/);
+    if (match) return `No similar movie recommendations were found for ${match[1]}.`;
+    match = message.match(/^(.+) için aday film bulunamadı\.$/);
+    if (match) return `No candidate movies were found for ${match[1]}.`;
+    return message;
 }
 
 function showNotification(message, type = 'success') {
     const notification = document.createElement('div');
     notification.className = `notification ${type}`;
-    notification.textContent = message;
+    notification.textContent = localizeRuntimeText(message);
     notification.style.cssText = `
         position: fixed;
         top: 20px;
@@ -214,24 +704,19 @@ function showNotification(message, type = 'success') {
 // Watchlist Functions
 function addToWatchlist(movie) {
     if (!currentUser) {
-        showNotification('Önce giriş yapmalısınız!', 'error');
+        showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
         showModal(loginModal);
         return false;
     }
     
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex !== -1) {
-        if (!users[userIndex].watchlist.find(m => m.id === movie.id)) {
-            users[userIndex].watchlist.push(movie);
-            currentUser.watchlist = users[userIndex].watchlist;
-            localStorage.setItem(USERS_KEY, JSON.stringify(users));
-            localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
-            showNotification('İzleme listesine eklendi!');
+    if (currentUser) {
+        if (!currentUser.watchlist.find(m => m.id === movie.id)) {
+            currentUser.watchlist.push(movie);
+            persistCurrentUserData();
+            showNotification(ui('İzleme listesine eklendi!', 'Added to your watchlist!'));
             return true;
         } else {
-            showNotification('Bu film zaten listenizde!', 'error');
+            showNotification(ui('Bu film zaten listenizde!', 'This movie is already in your watchlist!'), 'error');
             return false;
         }
     }
@@ -239,17 +724,9 @@ function addToWatchlist(movie) {
 
 function removeFromWatchlist(movieId) {
     if (!currentUser) return;
-    
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex !== -1) {
-        users[userIndex].watchlist = users[userIndex].watchlist.filter(m => m.id !== movieId);
-        currentUser.watchlist = users[userIndex].watchlist;
-        localStorage.setItem(USERS_KEY, JSON.stringify(users));
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
-        showNotification('İzleme listesinden çıkarıldı.');
-    }
+    currentUser.watchlist = currentUser.watchlist.filter(m => m.id !== movieId);
+    persistCurrentUserData();
+    showNotification(ui('İzleme listesinden çıkarıldı.', 'Removed from your watchlist.'));
 }
 
 function isInWatchlist(movieId) {
@@ -260,22 +737,15 @@ function isInWatchlist(movieId) {
 // Rating Functions
 function rateMovie(movie, rating) {
     if (!currentUser) {
-        showNotification('Önce giriş yapmalısınız!', 'error');
+        showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
         showModal(loginModal);
         return false;
     }
     
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex !== -1) {
-        users[userIndex].ratings[movie.id] = { movie, rating, date: new Date().toISOString() };
-        currentUser.ratings = users[userIndex].ratings;
-        localStorage.setItem(USERS_KEY, JSON.stringify(users));
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
-        showNotification(`${rating} yıldız verdiniz!`);
-        return true;
-    }
+    currentUser.ratings[movie.id] = { movie, rating, date: new Date().toISOString() };
+    persistCurrentUserData();
+    showNotification(ui(`${rating} yıldız verdiniz!`, `You rated it ${rating} stars!`));
+    return true;
 }
 
 function getMovieRating(movieId) {
@@ -286,21 +756,10 @@ function getMovieRating(movieId) {
 // History Functions
 function addToHistory(movie) {
     if (!currentUser) return;
-    
-    const users = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
-    const userIndex = users.findIndex(u => u.id === currentUser.id);
-    
-    if (userIndex !== -1) {
-        // Remove if already exists (to move to top)
-        users[userIndex].history = users[userIndex].history.filter(m => m.id !== movie.id);
-        // Add to beginning
-        users[userIndex].history.unshift({ ...movie, viewedAt: new Date().toISOString() });
-        // Keep only last 100
-        users[userIndex].history = users[userIndex].history.slice(0, 100);
-        currentUser.history = users[userIndex].history;
-        localStorage.setItem(USERS_KEY, JSON.stringify(users));
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
-    }
+    currentUser.history = currentUser.history.filter(m => m.id !== movie.id);
+    currentUser.history.unshift({ ...movie, viewedAt: new Date().toISOString() });
+    currentUser.history = currentUser.history.slice(0, 100);
+    persistCurrentUserData();
 }
 
 // Event Listeners
@@ -312,16 +771,641 @@ searchInput.addEventListener('keypress', (e) => {
     }
 });
 
+searchToggleBtn?.addEventListener('click', () => {
+    const willOpen = !headerSearch?.classList.contains('open');
+    headerSearch?.classList.toggle('open', willOpen);
+    searchToggleBtn.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) setTimeout(() => searchInput.focus(), 80);
+});
+
+document.addEventListener('click', event => {
+    if (!headerSearch?.classList.contains('open')) return;
+    if (event.target.closest('.header-search')) return;
+    headerSearch.classList.remove('open');
+    searchToggleBtn?.setAttribute('aria-expanded', 'false');
+});
+
 // Filter Elements
 const genreFilter = document.getElementById('genreFilter');
 const yearFilter = document.getElementById('yearFilter');
 const ratingFilter = document.getElementById('ratingFilter');
 const filterBtn = document.getElementById('filterBtn');
 const clearFiltersBtn = document.getElementById('clearFiltersBtn');
+const discoveryCategories = document.getElementById('discoveryCategories');
+const discoveryThemes = document.getElementById('discoveryThemes');
+const deepSelectionCount = document.getElementById('deepSelectionCount');
+const applyDeepDiscoveryBtn = document.getElementById('applyDeepDiscoveryBtn');
+const clearDeepDiscoveryBtn = document.getElementById('clearDeepDiscoveryBtn');
+const discoveryPopover = document.getElementById('discoveryPopover');
+const closeDiscoveryPopoverBtn = document.getElementById('closeDiscoveryPopover');
+const themeSearchInput = document.getElementById('themeSearchInput');
+const activeFilters = document.getElementById('activeFilters');
+const yearStartFilter = document.getElementById('yearStartFilter');
+const yearEndFilter = document.getElementById('yearEndFilter');
+const runtimeFilter = document.getElementById('runtimeFilter');
+const allGenresBtn = document.getElementById('allGenresBtn');
+const popoverTitle = document.getElementById('popoverTitle');
+
+let activeDiscoveryCategoryId = null;
+const selectedDiscoveryThemes = new Set();
+const keywordIdCache = new Map();
 
 // Filter Event Listeners
-filterBtn.addEventListener('click', applyFilters);
-clearFiltersBtn.addEventListener('click', clearFilters);
+if (filterBtn) filterBtn.addEventListener('click', applyFilters);
+if (clearFiltersBtn) clearFiltersBtn.addEventListener('click', clearFilters);
+
+function getActiveDiscoveryCategory() {
+    return DISCOVERY_TAXONOMY.find(category => category.id === activeDiscoveryCategoryId) || null;
+}
+
+function getDiscoverySelectionKey(categoryId, themeId = '*') {
+    return `${categoryId}:${themeId}`;
+}
+
+function getSelectedDiscoveryPreferences() {
+    const preferences = [];
+    DISCOVERY_TAXONOMY.forEach(category => {
+        if (selectedDiscoveryThemes.has(getDiscoverySelectionKey(category.id))) {
+            preferences.push({ category, theme: null });
+        }
+        category.themes.forEach(theme => {
+            if (selectedDiscoveryThemes.has(getDiscoverySelectionKey(category.id, theme.id))) {
+                preferences.push({ category, theme });
+            }
+        });
+    });
+    return preferences;
+}
+
+function renderDiscoveryCategories() {
+    if (!discoveryCategories) return;
+    discoveryCategories.textContent = '';
+
+    DISCOVERY_TAXONOMY.forEach(category => {
+        const button = document.createElement('button');
+        const isActive = category.id === activeDiscoveryCategoryId;
+        const selectedCount = Array.from(selectedDiscoveryThemes)
+            .filter(key => key.startsWith(`${category.id}:`)).length;
+        button.type = 'button';
+        button.className = `discovery-category-btn${isActive ? ' active' : ''}${selectedCount ? ' selected' : ''}`;
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(isActive));
+        button.setAttribute('aria-controls', 'discoveryPopover');
+        button.setAttribute('aria-expanded', String(isActive));
+        const iconClass = DISCOVERY_ICON_CLASSES[category.id] || 'ph-film-strip';
+        button.innerHTML = `<i class="ph ${iconClass}" aria-hidden="true"></i><span>${escapeHTML(getCategoryDisplayLabel(category))}</span>${selectedCount ? `<small>${selectedCount}</small>` : ''}`;
+        button.addEventListener('click', () => selectDiscoveryCategory(category.id));
+        discoveryCategories.appendChild(button);
+    });
+}
+
+function renderDiscoveryThemes() {
+    if (!discoveryThemes) return;
+    discoveryThemes.textContent = '';
+    const category = getActiveDiscoveryCategory();
+
+    if (!category) {
+        discoveryPopover?.classList.add('hidden');
+        updateDeepDiscoveryControls();
+        return;
+    }
+
+    discoveryPopover?.classList.remove('hidden');
+    if (popoverTitle) popoverTitle.textContent = ui(`${category.label} alt türleri`, `${getCategoryDisplayLabel(category)} subgenres`);
+    const query = themeSearchInput?.value.trim().toLocaleLowerCase(localeCode()) || '';
+    const visibleThemes = category.themes.filter(theme =>
+        !query || getThemeDisplayLabel(theme).toLocaleLowerCase(localeCode()).includes(query)
+    );
+
+    visibleThemes.forEach(theme => {
+        const button = document.createElement('button');
+        const isSelected = selectedDiscoveryThemes.has(getDiscoverySelectionKey(category.id, theme.id));
+        button.type = 'button';
+        button.className = `discovery-theme-btn${isSelected ? ' selected' : ''}`;
+        button.setAttribute('aria-pressed', String(isSelected));
+        button.textContent = getThemeDisplayLabel(theme);
+        button.addEventListener('click', () => toggleDiscoveryTheme(category.id, theme.id));
+        discoveryThemes.appendChild(button);
+    });
+
+    if (visibleThemes.length === 0) {
+        const emptyState = document.createElement('p');
+        emptyState.className = 'discovery-empty-state';
+        emptyState.textContent = ui('Bu aramayla eşleşen alt tür bulunamadı.', 'No subgenres match this search.');
+        discoveryThemes.appendChild(emptyState);
+    }
+
+    updateDeepDiscoveryControls();
+}
+
+function selectDiscoveryCategory(categoryId) {
+    if (activeDiscoveryCategoryId === categoryId) {
+        activeDiscoveryCategoryId = null;
+    } else {
+        activeDiscoveryCategoryId = categoryId;
+        const hasCategorySelection = Array.from(selectedDiscoveryThemes)
+            .some(key => key.startsWith(`${categoryId}:`));
+        if (!hasCategorySelection) selectedDiscoveryThemes.add(getDiscoverySelectionKey(categoryId));
+    }
+    if (themeSearchInput) themeSearchInput.value = '';
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+}
+
+function toggleDiscoveryTheme(categoryId, themeId) {
+    const selectionKey = getDiscoverySelectionKey(categoryId, themeId);
+    if (selectedDiscoveryThemes.has(selectionKey)) {
+        selectedDiscoveryThemes.delete(selectionKey);
+    } else {
+        if (themeId === '*') {
+            Array.from(selectedDiscoveryThemes)
+                .filter(key => key.startsWith(`${categoryId}:`))
+                .forEach(key => selectedDiscoveryThemes.delete(key));
+        } else {
+            selectedDiscoveryThemes.delete(getDiscoverySelectionKey(categoryId));
+        }
+        selectedDiscoveryThemes.add(selectionKey);
+    }
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+    renderActiveFilters();
+}
+
+function updateDeepDiscoveryControls() {
+    const count = selectedDiscoveryThemes.size;
+    if (deepSelectionCount) {
+        deepSelectionCount.textContent = ui(count === 0 ? '0 seçim' : `${count} seçim`, count === 1 ? '1 selection' : `${count} selections`);
+    }
+    if (applyDeepDiscoveryBtn) {
+        const hasAdvancedFilter = Boolean(ratingFilter?.value || runtimeFilter?.value || yearStartFilter?.value || yearEndFilter?.value);
+        applyDeepDiscoveryBtn.disabled = count === 0 && !hasAdvancedFilter;
+        applyDeepDiscoveryBtn.textContent = count > 0
+            ? ui(`Filtreleri Uygula · ${count} seçim`, `Apply filters · ${count} selected`)
+            : ui('Filtreleri Uygula', 'Apply filters');
+    }
+    renderActiveFilters();
+}
+
+function clearDeepDiscovery() {
+    activeDiscoveryCategoryId = null;
+    selectedDiscoveryThemes.clear();
+    if (themeSearchInput) themeSearchInput.value = '';
+    if (ratingFilter) ratingFilter.value = '';
+    if (runtimeFilter) runtimeFilter.value = '';
+    if (yearStartFilter) yearStartFilter.value = '';
+    if (yearEndFilter) yearEndFilter.value = '';
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+    renderActiveFilters();
+}
+
+function getFilterLabel(selectionKey) {
+    const [categoryId, themeId] = selectionKey.split(':');
+    const category = DISCOVERY_TAXONOMY.find(item => item.id === categoryId);
+    if (!category) return null;
+    if (themeId === '*') return getCategoryDisplayLabel(category);
+    const theme = category.themes.find(item => item.id === themeId);
+    return theme ? getThemeDisplayLabel(theme) : null;
+}
+
+function renderActiveFilters() {
+    if (!activeFilters) return;
+    activeFilters.textContent = '';
+    const chips = [];
+    const representedCategories = new Set();
+    Array.from(selectedDiscoveryThemes).forEach(key => {
+        const [categoryId, themeId] = key.split(':');
+        const category = DISCOVERY_TAXONOMY.find(item => item.id === categoryId);
+        if (!category) return;
+        if (!representedCategories.has(categoryId)) {
+            chips.push({ key: `group:${categoryId}`, label: getCategoryDisplayLabel(category) });
+            representedCategories.add(categoryId);
+        }
+        if (themeId !== '*') {
+            const themeLabel = getFilterLabel(key);
+            if (themeLabel) chips.push({ key, label: themeLabel });
+        }
+    });
+
+    if (ratingFilter?.value) chips.push({ key: 'advanced:rating', label: ui(`Puan ${ratingFilter.value}.0+`, `Rating ${ratingFilter.value}.0+`) });
+    const startYear = yearStartFilter?.value;
+    const endYear = yearEndFilter?.value;
+    if (startYear || endYear) chips.push({ key: 'advanced:year', label: `${startYear || ui('Başlangıç', 'Start')}–${endYear || ui('Bugün', 'Today')}` });
+    if (runtimeFilter?.value) chips.push({ key: 'advanced:runtime', label: ui(`${runtimeFilter.value} dk altı`, `Under ${runtimeFilter.value} min`) });
+
+    if (chips.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'active-filter-empty';
+        empty.textContent = ui('Henüz filtre seçilmedi', 'No filters selected');
+        activeFilters.appendChild(empty);
+        return;
+    }
+
+    chips.forEach(item => {
+        const chip = document.createElement('span');
+        chip.className = 'active-filter-chip';
+        chip.innerHTML = `<span>${escapeHTML(item.label)}</span><button type="button" aria-label="${escapeHTML(ui(`${item.label} filtresini kaldır`, `Remove ${item.label} filter`))}"><i class="ph ph-x"></i></button>`;
+        chip.querySelector('button').addEventListener('click', () => {
+            if (item.key === 'advanced:rating') ratingFilter.value = '';
+            else if (item.key === 'advanced:year') { yearStartFilter.value = ''; yearEndFilter.value = ''; }
+            else if (item.key === 'advanced:runtime') runtimeFilter.value = '';
+            else if (item.key.startsWith('group:')) {
+                const categoryId = item.key.split(':')[1];
+                Array.from(selectedDiscoveryThemes)
+                    .filter(key => key.startsWith(`${categoryId}:`))
+                    .forEach(key => selectedDiscoveryThemes.delete(key));
+            } else selectedDiscoveryThemes.delete(item.key);
+            renderDiscoveryCategories();
+            renderDiscoveryThemes();
+            updateDeepDiscoveryControls();
+        });
+        activeFilters.appendChild(chip);
+    });
+}
+
+function initializeAdvancedFilters() {
+    const currentYear = new Date().getFullYear();
+    [yearStartFilter, yearEndFilter].forEach(select => {
+        if (!select) return;
+        select.innerHTML = `<option value="">${ui('Tümü', 'Any')}</option>`;
+        for (let year = currentYear; year >= 1950; year -= 1) {
+            const option = document.createElement('option');
+            option.value = String(year);
+            option.textContent = String(year);
+            select.appendChild(option);
+        }
+    });
+    if (yearStartFilter) yearStartFilter.value = '';
+    if (yearEndFilter) yearEndFilter.value = '';
+}
+
+initializeAdvancedFilters();
+themeSearchInput?.addEventListener('input', renderDiscoveryThemes);
+closeDiscoveryPopoverBtn?.addEventListener('click', () => {
+    activeDiscoveryCategoryId = null;
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+});
+allGenresBtn?.addEventListener('click', () => {
+    activeDiscoveryCategoryId = null;
+    selectedDiscoveryThemes.clear();
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+    updateDeepDiscoveryControls();
+    fetchPopularMovies();
+});
+[ratingFilter, yearStartFilter, yearEndFilter, runtimeFilter].forEach(control => {
+    control?.addEventListener('change', updateDeepDiscoveryControls);
+});
+document.addEventListener('click', event => {
+    if (!activeDiscoveryCategoryId || !discoveryPopover || discoveryPopover.classList.contains('hidden')) return;
+    const interactionPath = event.composedPath();
+    const clickedInsideDiscovery = interactionPath.some(node =>
+        node?.classList?.contains('discovery-popover') || node?.classList?.contains('discovery-category-btn')
+    );
+    if (clickedInsideDiscovery) return;
+    activeDiscoveryCategoryId = null;
+    renderDiscoveryCategories();
+    renderDiscoveryThemes();
+});
+
+function openTasteProfile() {
+    draftTasteProfile = new Set(tasteProfile);
+    activeTasteCategoryId = getInitialTasteCategoryId();
+    renderTasteProfile();
+    showModal(tasteProfileModal);
+}
+
+function closeTasteProfile() {
+    hideModal(tasteProfileModal);
+}
+
+function renderTasteProfile() {
+    renderTasteCategories();
+    renderTasteThemes();
+    updateTasteProfileControls();
+}
+
+function renderTasteCategories() {
+    if (!tasteCategoryTabs) return;
+    tasteCategoryTabs.textContent = '';
+
+    DISCOVERY_TAXONOMY.forEach(category => {
+        const selectedCount = category.themes.filter(theme =>
+            draftTasteProfile.has(`${category.id}:${theme.id}`)
+        ).length;
+        const button = document.createElement('button');
+        const isActive = category.id === activeTasteCategoryId;
+        button.type = 'button';
+        button.className = `taste-category-btn${isActive ? ' active' : ''}`;
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(isActive));
+        button.textContent = `${getCategoryDisplayLabel(category)}${selectedCount ? ` · ${selectedCount}` : ''}`;
+        button.addEventListener('click', () => {
+            activeTasteCategoryId = category.id;
+            renderTasteProfile();
+        });
+        tasteCategoryTabs.appendChild(button);
+    });
+}
+
+function renderTasteThemes() {
+    if (!tasteThemeGrid) return;
+    tasteThemeGrid.textContent = '';
+    const category = DISCOVERY_TAXONOMY.find(item => item.id === activeTasteCategoryId);
+    if (!category) return;
+
+    category.themes.forEach(theme => {
+        const preferenceKey = `${category.id}:${theme.id}`;
+        const isSelected = draftTasteProfile.has(preferenceKey);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `taste-theme-btn${isSelected ? ' selected' : ''}`;
+        button.setAttribute('aria-pressed', String(isSelected));
+        button.textContent = getThemeDisplayLabel(theme);
+        button.addEventListener('click', () => toggleTastePreference(preferenceKey));
+        tasteThemeGrid.appendChild(button);
+    });
+}
+
+function toggleTastePreference(preferenceKey) {
+    if (draftTasteProfile.has(preferenceKey)) {
+        draftTasteProfile.delete(preferenceKey);
+    } else if (draftTasteProfile.size >= MAX_TASTE_SELECTIONS) {
+        showNotification(ui(`En fazla ${MAX_TASTE_SELECTIONS} tema seçebilirsiniz.`, `You can select up to ${MAX_TASTE_SELECTIONS} themes.`), 'error');
+        return;
+    } else {
+        draftTasteProfile.add(preferenceKey);
+    }
+    renderTasteProfile();
+}
+
+function updateTasteProfileControls() {
+    const count = draftTasteProfile.size;
+    if (tasteProfileCount) tasteProfileCount.textContent = ui(`${count} / ${MAX_TASTE_SELECTIONS} tema`, `${count} / ${MAX_TASTE_SELECTIONS} themes`);
+    if (saveTasteProfileBtn) {
+        saveTasteProfileBtn.disabled = count < MIN_TASTE_SELECTIONS;
+        saveTasteProfileBtn.textContent = count < MIN_TASTE_SELECTIONS
+            ? ui(`${MIN_TASTE_SELECTIONS - count} Tema Daha Seç`, `Choose ${MIN_TASTE_SELECTIONS - count} More`)
+            : ui('Profili Kaydet ve Öner', 'Save Profile & Recommend');
+    }
+}
+
+function updatePersonalizedBanner() {
+    const preferences = tasteProfile.map(getTastePreference).filter(Boolean);
+    if (preferences.length < MIN_TASTE_SELECTIONS) {
+        personalizedBannerTitle.textContent = ui('Sana özel film akışı oluştur', 'Create your personalized movie feed');
+        personalizedBannerText.textContent = ui('En az 3 alt tür seç; öneriler zevkine göre sıralansın.', 'Choose at least 3 subgenres to rank recommendations around your taste.');
+        personalizedCtaBtn.textContent = ui('Zevkimi Belirle', 'Set My Taste');
+        tasteProfileBtn.textContent = ui('Zevk Profilim', 'Taste Profile');
+        return;
+    }
+
+    const summary = preferences.slice(0, 3).map(item => getThemeDisplayLabel(item.theme)).join(' · ');
+    personalizedBannerTitle.textContent = ui(`${preferences.length} tercihe göre hazır`, `Ready with ${preferences.length} preferences`);
+    personalizedBannerText.textContent = summary + (preferences.length > 3 ? ui(' ve daha fazlası', ' and more') : '');
+    personalizedCtaBtn.textContent = ui('Sana Özel Filmleri Getir', 'Show My Recommendations');
+    tasteProfileBtn.textContent = ui(`Zevk Profilim · ${preferences.length}`, `Taste Profile · ${preferences.length}`);
+}
+
+function saveTasteProfile() {
+    if (draftTasteProfile.size < MIN_TASTE_SELECTIONS) return;
+    tasteProfile = Array.from(draftTasteProfile);
+    localStorage.setItem(TASTE_PROFILE_KEY, JSON.stringify(tasteProfile));
+    closeTasteProfile();
+    updatePersonalizedBanner();
+    showNotification(ui('Zevk profilin kaydedildi!', 'Your taste profile was saved!'));
+    fetchPersonalizedMovies();
+}
+
+function resetTasteProfile() {
+    tasteProfile = [];
+    draftTasteProfile.clear();
+    localStorage.removeItem(TASTE_PROFILE_KEY);
+    renderTasteProfile();
+    updatePersonalizedBanner();
+    showNotification(ui('Zevk profili sıfırlandı.', 'Taste profile reset.'));
+}
+
+async function fetchBehavioralRecommendationGroups(signals) {
+    const seeds = signals.seedMovies.slice(0, 3);
+    return Promise.all(seeds.map(async seed => {
+        const response = await fetch(
+            `${BASE_URL}/movie/${seed.movie.id}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`
+        );
+        if (!response.ok) return { seed, movies: [] };
+        const data = await response.json();
+        return { seed, movies: (data.results || []).slice(0, 20) };
+    }));
+}
+
+async function fetchPersonalizedMovies() {
+    const preferences = tasteProfile.map(getTastePreference).filter(Boolean);
+    if (preferences.length < MIN_TASTE_SELECTIONS) {
+        openTasteProfile();
+        return;
+    }
+    if (!API_KEY.trim()) {
+        showError('Kişisel öneriler için config.local.js dosyasına TMDb API anahtarınızı ekleyin.');
+        return;
+    }
+
+    closeMovieDetails();
+    showLoading(true);
+    showError(null);
+    sectionTitle.textContent = ui('ZEVK PROFİLİNE ÖZEL FİLMLER', 'MOVIES FOR YOUR TASTE');
+    sectionTitle.classList.remove('hidden');
+
+    try {
+        const resultGroups = await Promise.all(preferences.map(async ({ category, theme }) => {
+            const keywordId = await resolveKeywordId(theme.keyword);
+            if (!keywordId) return { category, theme, movies: [] };
+
+            const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=popularity.desc&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&with_keywords=${keywordId}`;
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Personal discover request failed: ${response.status}`);
+            const data = await response.json();
+            return { category, theme, movies: data.results || [] };
+        }));
+
+        const signals = buildUserSignals(currentUser);
+        const behavioralGroups = await fetchBehavioralRecommendationGroups(signals);
+        const movieMap = new Map();
+        const mergeMovie = (movie, reason, field) => {
+            const existing = movieMap.get(movie.id) || {
+                ...movie,
+                recommendationReasons: [],
+                recommendationMatchCount: 0,
+                behaviorMatchCount: 0
+            };
+            if (reason && !existing.recommendationReasons.includes(reason)) {
+                existing.recommendationReasons.push(reason);
+                existing[field] = (existing[field] || 0) + 1;
+            }
+            movieMap.set(movie.id, existing);
+        };
+
+        resultGroups.forEach(({ category, theme, movies }) => {
+            movies.forEach(movie => {
+                const reason = getThemeDisplayLabel(theme);
+                mergeMovie(movie, reason, 'recommendationMatchCount');
+            });
+        });
+
+        behavioralGroups.forEach(({ seed, movies }) => {
+            const seedTitle = seed.movie.title || seed.movie.original_title || ui('beğendiğin film', 'a movie you liked');
+            const reason = ui(`${seedTitle} benzeri`, `Similar to ${seedTitle}`);
+            movies.forEach(movie => mergeMovie(movie, reason, 'behaviorMatchCount'));
+        });
+
+        const personalizedMovies = rankHybridRecommendations(
+            Array.from(movieMap.values()),
+            { signals },
+            20
+        );
+
+        if (personalizedMovies.length === 0) {
+            showError('Zevk profiline uygun film bulunamadı. Profiline farklı temalar eklemeyi dene.');
+            return;
+        }
+        displayMovies(personalizedMovies);
+    } catch (err) {
+        console.error(err);
+        showError('Kişisel öneriler hazırlanamadı. Bağlantını ve API anahtarını kontrol et.');
+    } finally {
+        showLoading(false);
+    }
+}
+
+if (tasteProfileBtn) tasteProfileBtn.addEventListener('click', openTasteProfile);
+if (closeTasteProfileModal) closeTasteProfileModal.addEventListener('click', closeTasteProfile);
+if (saveTasteProfileBtn) saveTasteProfileBtn.addEventListener('click', saveTasteProfile);
+if (resetTasteProfileBtn) resetTasteProfileBtn.addEventListener('click', resetTasteProfile);
+if (personalizedCtaBtn) personalizedCtaBtn.addEventListener('click', fetchPersonalizedMovies);
+if (tasteProfileModal) {
+    tasteProfileModal.addEventListener('click', event => {
+        if (event.target === tasteProfileModal) closeTasteProfile();
+    });
+}
+updatePersonalizedBanner();
+
+async function resolveKeywordId(keyword) {
+    if (keywordIdCache.has(keyword)) return keywordIdCache.get(keyword);
+
+    const url = `${BASE_URL}/search/keyword?api_key=${API_KEY}&query=${encodeURIComponent(keyword)}&page=1`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Keyword request failed: ${response.status}`);
+    const data = await response.json();
+    const normalizedKeyword = keyword.toLocaleLowerCase('en-US');
+    const exactMatch = (data.results || []).find(result =>
+        result.name?.toLocaleLowerCase('en-US') === normalizedKeyword
+    );
+    const keywordId = exactMatch?.id || data.results?.[0]?.id || null;
+    keywordIdCache.set(keyword, keywordId);
+    return keywordId;
+}
+
+function appendYearFilter(url) {
+    const startYear = yearStartFilter?.value;
+    const endYear = yearEndFilter?.value;
+    if (startYear) url += `&primary_release_date.gte=${startYear}-01-01`;
+    if (endYear) url += `&primary_release_date.lte=${endYear}-12-31`;
+    if (startYear || endYear) return url;
+
+    const year = yearFilter.value;
+    if (!year) return url;
+
+    if (year.includes('-')) {
+        const [start, end] = year.split('-');
+        return `${url}&primary_release_date.gte=${start}-01-01&primary_release_date.lte=${end}-12-31`;
+    }
+    if (year === 'old') return `${url}&primary_release_date.lte=1970-12-31`;
+    return `${url}&primary_release_year=${year}`;
+}
+
+async function applyDeepDiscovery() {
+    const activeCategory = getActiveDiscoveryCategory();
+    const selectedPreferences = getSelectedDiscoveryPreferences();
+    const hasAdvancedFilter = Boolean(ratingFilter?.value || runtimeFilter?.value || yearStartFilter?.value || yearEndFilter?.value);
+    if (!activeCategory && selectedPreferences.length === 0 && !hasAdvancedFilter) return;
+    if (!API_KEY.trim()) {
+        showError('Detaylı keşif için config.local.js dosyasına TMDb API anahtarınızı ekleyin.');
+        return;
+    }
+
+    showLoading(true);
+    showError(null);
+
+    try {
+        const effectivePreferences = selectedPreferences.length > 0
+            ? selectedPreferences
+            : (activeCategory ? [{ category: activeCategory, theme: null }] : []);
+        const categoryGroups = new Map();
+        effectivePreferences.forEach(({ category, theme }) => {
+            if (!categoryGroups.has(category.id)) {
+                categoryGroups.set(category.id, { category, themes: [] });
+            }
+            if (theme) categoryGroups.get(category.id).themes.push(theme);
+        });
+
+        const resolvedGroups = await Promise.all(Array.from(categoryGroups.values()).map(async group => ({
+            ...group,
+            keywordIds: (await Promise.all(
+                group.themes.map(theme => resolveKeywordId(theme.keyword))
+            )).filter(Boolean)
+        })));
+
+        const genreExpression = resolvedGroups.map(group => group.category.genreId).join(',');
+        const keywordExpression = resolvedGroups
+            .filter(group => group.keywordIds.length > 0)
+            .map(group => group.keywordIds.join('|'))
+            .join(',');
+
+        let url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=popularity.desc&include_adult=false&vote_count.gte=30`;
+        if (genreExpression) url += `&with_genres=${genreExpression}`;
+        if (keywordExpression) url += `&with_keywords=${keywordExpression}`;
+        if (ratingFilter.value) url += `&vote_average.gte=${ratingFilter.value}`;
+        if (runtimeFilter?.value) url += `&with_runtime.lte=${runtimeFilter.value}`;
+        url = appendYearFilter(url);
+
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Discover request failed: ${response.status}`);
+        const data = await response.json();
+
+        const selectionLabels = effectivePreferences.map(({ category, theme }) => theme ? getThemeDisplayLabel(theme) : getCategoryDisplayLabel(category));
+        sectionTitle.textContent = selectionLabels.length > 0
+            ? `${selectionLabels.join(' + ')} · ${data.total_results || data.results?.length || 0} ${ui('FİLM', 'MOVIES')}`
+            : `${ui('FİLTRELENMİŞ', 'FILTERED')} · ${data.total_results || data.results?.length || 0} ${ui('FİLM', 'MOVIES')}`;
+        sectionTitle.classList.remove('hidden');
+
+        if (data.results?.length) {
+            const selectionReason = selectionLabels.length
+                ? ui(`Seçimin: ${selectionLabels.join(' + ')}`, `Your picks: ${selectionLabels.join(' + ')}`)
+                : ui('Gelişmiş filtrelerine göre', 'Based on your advanced filters');
+            displayMovies(data.results.map(movie => ({
+                ...movie,
+                recommendationReasons: [selectionReason],
+                recommendationMatchCount: resolvedGroups.length
+            })));
+        } else {
+            showError(ui('Bu kategori birleşiminde film bulunamadı. Bir koşulu kaldırarak tekrar deneyin.', 'No movies matched this combination. Remove one condition and try again.'));
+        }
+        activeDiscoveryCategoryId = null;
+        renderDiscoveryCategories();
+        renderDiscoveryThemes();
+        document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+        console.error(err);
+        showError(ui('Detaylı keşif sonuçları alınamadı. API anahtarını ve bağlantınızı kontrol edin.', 'Discovery results could not be loaded. Check your API key and connection.'));
+    } finally {
+        showLoading(false);
+    }
+}
+
+if (applyDeepDiscoveryBtn) applyDeepDiscoveryBtn.addEventListener('click', applyDeepDiscovery);
+if (clearDeepDiscoveryBtn) clearDeepDiscoveryBtn.addEventListener('click', clearDeepDiscovery);
+renderDiscoveryCategories();
+renderDiscoveryThemes();
 
 async function applyFilters() {
     const genre = genreFilter.value;
@@ -330,11 +1414,11 @@ async function applyFilters() {
     
     showLoading(true);
     showError(null);
-    sectionTitle.innerHTML = '<span class="highlight">Filtrelenmiş</span> Sonuçlar';
+    sectionTitle.innerHTML = ui('<span class="highlight">Filtrelenmiş</span> Sonuçlar', '<span class="highlight">Filtered</span> Results');
     sectionTitle.classList.remove('hidden');
     
     try {
-        let url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=tr-TR&sort_by=popularity.desc`;
+        let url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=popularity.desc`;
         
         if (genre) url += `&with_genres=${genre}`;
         if (minRating) url += `&vote_average.gte=${minRating}`;
@@ -370,6 +1454,7 @@ function clearFilters() {
     genreFilter.value = '';
     yearFilter.value = '';
     ratingFilter.value = '';
+    clearDeepDiscovery();
     fetchPopularMovies();
 }
 
@@ -380,9 +1465,9 @@ const algorithmLabel = document.getElementById('algorithmLabel');
 if (algorithmToggle && algorithmLabel) {
     algorithmToggle.addEventListener('change', (e) => {
         useContentBasedAlgorithm = e.target.checked;
-        algorithmLabel.textContent = useContentBasedAlgorithm 
-            ? 'İçerik Bazlı Algoritma' 
-            : 'TMDb Önerileri';
+        algorithmLabel.textContent = useContentBasedAlgorithm
+            ? ui('İçerik Bazlı Algoritma', 'Content-based Algorithm')
+            : ui('TMDb Önerileri', 'TMDb Recommendations');
         
         // If search already performed, refresh results
         if (searchInput.value.trim() && movieGrid.innerHTML !== '') {
@@ -399,7 +1484,7 @@ if (randomMovieBtn) {
         try {
             // Get random popular movie
             const randomPage = Math.floor(Math.random() * 50) + 1;
-            const url = `${BASE_URL}/movie/popular?api_key=${API_KEY}&language=tr-TR&page=${randomPage}`;
+            const url = `${BASE_URL}/movie/popular?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${randomPage}`;
             const res = await fetch(url);
             const data = await res.json();
             
@@ -424,7 +1509,7 @@ const copyLink = document.getElementById('copyLink');
 function initShareButtons(movie) {
     if (shareTwitter) {
         shareTwitter.onclick = () => {
-            const text = `${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`;
+            const text = ui(`${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`, `You should watch ${movie.title}! I discovered it on FilmÖneri.`);
             const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
             window.open(url, '_blank');
         };
@@ -432,7 +1517,7 @@ function initShareButtons(movie) {
     
     if (shareWhatsApp) {
         shareWhatsApp.onclick = () => {
-            const text = `${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`;
+            const text = ui(`${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`, `You should watch ${movie.title}! I discovered it on FilmÖneri.`);
             const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
             window.open(url, '_blank');
         };
@@ -442,7 +1527,7 @@ function initShareButtons(movie) {
         copyLink.onclick = () => {
             const url = window.location.href;
             navigator.clipboard.writeText(url).then(() => {
-                showNotification('Link kopyalandı!');
+                showNotification(ui('Link kopyalandı!', 'Link copied!'));
             });
         };
     }
@@ -470,10 +1555,13 @@ if (moodFilters) {
             const mood = btn.textContent.trim();
             
             showLoading(true);
-            sectionTitle.innerHTML = `<span class="highlight">${mood}</span> Filmleri`;
+            sectionTitle.innerHTML = ui(
+                `<span class="highlight">${mood}</span> Filmleri`,
+                `<span class="highlight">${mood}</span> Movies`
+            );
             
             try {
-                const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=tr-TR&with_genres=${genres}&sort_by=popularity.desc`;
+                const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&with_genres=${genres}&sort_by=popularity.desc`;
                 const res = await fetch(url);
                 const data = await res.json();
                 displayMovies(data.results || []);
@@ -510,7 +1598,7 @@ function displayComments(movieId) {
             <div class="comment">
                 <div class="comment-author">${c.author}</div>
                 <div class="comment-text">${c.text}</div>
-                <div class="comment-date">${new Date(c.date).toLocaleDateString('tr-TR')}</div>
+                <div class="comment-date">${new Date(c.date).toLocaleDateString(localeCode())}</div>
             </div>
         `).join('');
     }
@@ -525,7 +1613,7 @@ if (watchlistLink) {
             showModal(loginModal);
             return;
         }
-        sectionTitle.innerHTML = '<span class="highlight">İzleme</span> Listem';
+        sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Listem', '<span class="highlight">My</span> Watchlist');
         displayMovies(currentUser.watchlist);
     });
 }
@@ -538,7 +1626,7 @@ if (historyLink) {
             showModal(loginModal);
             return;
         }
-        sectionTitle.innerHTML = '<span class="highlight">İzleme</span> Geçmişim';
+        sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Geçmişim', '<span class="highlight">My</span> History');
         displayMovies(currentUser.history);
     });
 }
@@ -573,12 +1661,79 @@ backBtn.addEventListener('click', () => {
 });
 
 // Initialization
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     // Initialize user system
-    initUserSystem();
+    await initUserSystem();
     
     // Show popular/trending movies on load
     fetchPopularMovies();
+});
+
+async function updateFeaturedHero(movie) {
+    if (!movie) return;
+    currentFeaturedMovie = movie;
+    currentFeaturedTrailerKey = null;
+    if (heroBackdrop && movie.backdrop_path) {
+        heroBackdrop.style.backgroundImage = `url("${BACKDROP_BASE_URL}${movie.backdrop_path}")`;
+    }
+    if (featuredTitle) featuredTitle.textContent = movie.title || movie.name || ui('Öne Çıkan Film', 'Featured Movie');
+    if (featuredYear) featuredYear.textContent = movie.release_date?.slice(0, 4) || '—';
+    if (featuredRuntime) featuredRuntime.textContent = ui('Film', 'Movie');
+    if (featuredGenres) featuredGenres.textContent = ui('Sana Özel', 'For You');
+    if (featuredOverview) featuredOverview.textContent = movie.overview || ui('Bu haftanın öne çıkan filmini keşfet.', 'Discover this week’s featured movie.');
+    if (featuredTmdbRating) featuredTmdbRating.textContent = movie.vote_average ? movie.vote_average.toFixed(1) : '—';
+    if (featuredImdbRating) featuredImdbRating.textContent = '—';
+
+    try {
+        const detailUrl = `${BASE_URL}/movie/${movie.id}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=videos,external_ids`;
+        const response = await fetch(detailUrl);
+        if (!response.ok) return;
+        const details = await response.json();
+        currentFeaturedMovie = { ...movie, ...details };
+        if (featuredRuntime) featuredRuntime.textContent = details.runtime ? ui(`${details.runtime} dk`, `${details.runtime} min`) : ui('Film', 'Movie');
+        if (featuredGenres) featuredGenres.textContent = details.genres?.slice(0, 3).map(genre => genre.name).join(', ') || ui('Sana Özel', 'For You');
+        if (featuredOverview) featuredOverview.textContent = details.overview || movie.overview || ui('Bu haftanın öne çıkan filmini keşfet.', 'Discover this week’s featured movie.');
+        currentFeaturedTrailerKey = details.videos?.results?.find(video => video.site === 'YouTube' && video.type === 'Trailer')?.key
+            || details.videos?.results?.find(video => video.site === 'YouTube')?.key
+            || null;
+
+        const imdbId = details.external_ids?.imdb_id || details.imdb_id;
+        if (imdbId && OMDB_API_KEY) {
+            const omdbResponse = await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}&i=${encodeURIComponent(imdbId)}`);
+            const omdb = await omdbResponse.json();
+            if (featuredImdbRating) featuredImdbRating.textContent = omdb.Response === 'True' && omdb.imdbRating !== 'N/A' ? omdb.imdbRating : '—';
+        }
+    } catch (err) {
+        console.warn('Öne çıkan film ayrıntıları alınamadı:', err);
+    }
+}
+
+featuredDetailBtn?.addEventListener('click', () => {
+    if (!currentFeaturedMovie?.id) return;
+    showMovieDetails(currentFeaturedMovie.id);
+    document.getElementById('movie-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+featuredTrailerBtn?.addEventListener('click', async () => {
+    if (!currentFeaturedMovie?.id) return;
+    await showMovieDetails(currentFeaturedMovie.id);
+    trailerContainer?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+featuredWatchlistBtn?.addEventListener('click', () => {
+    if (!currentFeaturedMovie) return;
+    if (!currentUser) {
+        showNotification('İzleme listesi için giriş yapmalısınız.', 'error');
+        showModal(loginModal);
+        return;
+    }
+    if (isInWatchlist(currentFeaturedMovie.id)) {
+        removeFromWatchlist(currentFeaturedMovie.id);
+        featuredWatchlistBtn.innerHTML = `<i class="ph ph-bookmark-simple"></i> ${ui('İZLEME LİSTEME EKLE', 'ADD TO WATCHLIST')}`;
+    } else {
+        addToWatchlist(currentFeaturedMovie);
+        featuredWatchlistBtn.innerHTML = `<i class="ph-fill ph-bookmark-simple"></i> ${ui('İZLEME LİSTEMDE', 'IN MY WATCHLIST')}`;
+    }
 });
 
 // Fetch Popular Movies for homepage
@@ -587,25 +1742,26 @@ async function fetchPopularMovies() {
     showLoading(true);
     showError(null);
     movieGrid.innerHTML = '';
-    sectionTitle.innerHTML = '🔥 Bu Hafta <span class="highlight">Popüler</span> Filmler';
+    sectionTitle.textContent = ui('BU HAFTA POPÜLER', 'POPULAR THIS WEEK');
     sectionTitle.classList.remove('hidden');
 
     try {
         // Fetch trending movies for the week
-        const trendingUrl = `${BASE_URL}/trending/movie/week?api_key=${API_KEY}&language=tr-TR`;
+        const trendingUrl = `${BASE_URL}/trending/movie/week?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         console.log('URL:', trendingUrl);
         const trendingRes = await fetch(trendingUrl);
         const trendingData = await trendingRes.json();
         console.log('Results:', trendingData.results?.length || 0, 'movies');
 
         if (!trendingData.results || trendingData.results.length === 0) {
-            showError('Popüler filmler yüklenemedi.');
+            showError(ui('Popüler filmler yüklenemedi.', 'Popular movies could not be loaded.'));
         } else {
+            updateFeaturedHero(trendingData.results[0]);
             displayMovies(trendingData.results.slice(0, 20));
         }
     } catch (err) {
         console.error('Error fetching popular movies:', err);
-        showError('Popüler filmler alınırken bir hata oluştu.');
+        showError(ui('Popüler filmler alınırken bir hata oluştu.', 'An error occurred while loading popular movies.'));
     } finally {
         showLoading(false);
     }
@@ -623,8 +1779,8 @@ async function handleSearch() {
 // Core Logic: Search -> Get ID -> Get Recommendations
 // Core Logic: Search -> Get ID -> Get Recommendations
 async function searchAndRecommend(query) {
-    if (API_KEY === 'YOUR_TMDB_API_KEY_HERE') {
-        showError('Lütfen app.js dosyasındaki API_KEY değişkenine kendi TMDb API anahtarınızı ekleyin.');
+    if (!API_KEY.trim()) {
+        showError('Lütfen config.local.js dosyasına kendi TMDb API anahtarınızı ekleyin.');
         return;
     }
 
@@ -635,7 +1791,7 @@ async function searchAndRecommend(query) {
 
     try {
         // 1. Search for the movie
-        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=tr-TR`;
+        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=${tmdbLanguage()}`;
         const searchRes = await fetch(searchUrl);
         const searchData = await searchRes.json();
 
@@ -648,8 +1804,8 @@ async function searchAndRecommend(query) {
         // Get the first result (most relevant)
         const bestMatch = searchData.results[0];
 
-        // 2. Get Recommendations
-        await getRecommendations(bestMatch.id, bestMatch.title);
+        // Open the selected search result; similar recommendations live on its detail page.
+        await showMovieDetails(bestMatch.id);
 
     } catch (err) {
         console.error(err);
@@ -666,18 +1822,25 @@ async function getRecommendations(movieId, movieTitle) {
     
     showLoading(true);
     showError(null);
-    sectionTitle.innerHTML = `<span class="highlight">${movieTitle}</span> için Öneriler <small style="color: #666;">(TMDb Algoritması)</small>`;
+    sectionTitle.innerHTML = ui(
+        `<span class="highlight">${movieTitle}</span> için Öneriler <small style="color: #666;">(TMDb Algoritması)</small>`,
+        `Recommendations for <span class="highlight">${movieTitle}</span> <small style="color: #666;">(TMDb Algorithm)</small>`
+    );
     sectionTitle.classList.remove('hidden');
 
     try {
-        const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=tr-TR`;
+        const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         const recommendRes = await fetch(recommendUrl);
         const recommendData = await recommendRes.json();
 
         if (!recommendData.results || recommendData.results.length === 0) {
             showError(`${movieTitle} için benzer film önerisi bulunamadı.`);
         } else {
-            displayMovies(recommendData.results);
+            displayMovies(rankHybridRecommendations(
+                recommendData.results,
+                { signals: buildUserSignals(currentUser) },
+                20
+            ));
         }
     } catch (err) {
         console.error(err);
@@ -694,7 +1857,10 @@ async function getRecommendations(movieId, movieTitle) {
 async function getContentBasedRecommendations(movieId, movieTitle) {
     showLoading(true);
     showError(null);
-    sectionTitle.innerHTML = `<span class="highlight">${movieTitle}</span> için Öneriler <small style="color: #666;">(İçerik Bazlı Algoritma)</small>`;
+    sectionTitle.innerHTML = ui(
+        `<span class="highlight">${movieTitle}</span> için Öneriler <small style="color: #666;">(İçerik Bazlı Algoritma)</small>`,
+        `Recommendations for <span class="highlight">${movieTitle}</span> <small style="color: #666;">(Content-Based Algorithm)</small>`
+    );
     sectionTitle.classList.remove('hidden');
 
     try {
@@ -731,12 +1897,17 @@ async function getContentBasedRecommendations(movieId, movieTitle) {
         );
 
         // 4. Null olanları filtrele ve skora göre sırala
+        const signals = buildUserSignals(currentUser);
         const validMovies = moviesWithScores
             .filter(m => m !== null)
-            .sort((a, b) => b.similarityScore.total - a.similarityScore.total);
+            .map(movie => ({
+                ...movie,
+                hybridScore: movie.similarityScore.total * 70 + scoreHybridMovie(movie, { signals })
+            }))
+            .sort((a, b) => b.hybridScore - a.hybridScore);
 
         // 5. İlk 20 sonucu göster (ve skor bilgisi ekle)
-        displayMoviesWithScores(validMovies.slice(0, 20));
+        displayMoviesWithScores(diversifyRecommendations(validMovies, 20));
 
     } catch (err) {
         console.error(err);
@@ -750,7 +1921,7 @@ async function getContentBasedRecommendations(movieId, movieTitle) {
 async function fetchMovieDetailsWithCredits(movieId) {
     try {
         const [detailsRes, creditsRes] = await Promise.all([
-            fetch(`${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=tr-TR`),
+            fetch(`${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}`),
             fetch(`${BASE_URL}/movie/${movieId}/credits?api_key=${API_KEY}`)
         ]);
 
@@ -779,7 +1950,7 @@ async function fetchCandidateMovies(sourceMovie) {
         
         // 1. Aynı türlerdeki popüler filmleri çek
         for (const genreId of genreIds.slice(0, 2)) { // İlk 2 tür için
-            const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=tr-TR&with_genres=${genreId}&sort_by=popularity.desc&page=1`;
+            const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&with_genres=${genreId}&sort_by=popularity.desc&page=1`;
             const res = await fetch(url);
             const data = await res.json();
             
@@ -798,7 +1969,7 @@ async function fetchCandidateMovies(sourceMovie) {
         if (year > 0) {
             const startYear = Math.max(1900, year - 10);
             const endYear = year + 10;
-            const yearUrl = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=tr-TR&primary_release_date.gte=${startYear}-01-01&primary_release_date.lte=${endYear}-12-31&sort_by=popularity.desc&page=1`;
+            const yearUrl = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&primary_release_date.gte=${startYear}-01-01&primary_release_date.lte=${endYear}-12-31&sort_by=popularity.desc&page=1`;
             
             const yearRes = await fetch(yearUrl);
             const yearData = await yearRes.json();
@@ -814,7 +1985,7 @@ async function fetchCandidateMovies(sourceMovie) {
         }
 
         // 3. TMDb'nin kendi önerilerini de ekle (fallback + ekstra)
-        const recommendUrl = `${BASE_URL}/movie/${sourceMovie.id}/recommendations?api_key=${API_KEY}&language=tr-TR`;
+        const recommendUrl = `${BASE_URL}/movie/${sourceMovie.id}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         const recommendRes = await fetch(recommendUrl);
         const recommendData = await recommendRes.json();
         
@@ -895,7 +2066,7 @@ function calculateSimilarityScore(source, candidate) {
 // Autocomplete Logic
 async function fetchSearchSuggestions(query) {
     try {
-        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=tr-TR&page=1`;
+        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=${tmdbLanguage()}&page=1`;
         const res = await fetch(searchUrl);
         const data = await res.json();
 
@@ -937,14 +2108,22 @@ function displaySuggestions(movies) {
         item.addEventListener('click', () => {
             searchInput.value = movie.title; // Set input value
             searchSuggestions.classList.add('hidden'); // Hide suggestions
-            closeMovieDetails(); // Close details if open
-            getRecommendations(movie.id, movie.title); // Trigger recommendations directly
+            showMovieDetails(movie.id);
         });
 
         searchSuggestions.appendChild(item);
     });
 
     searchSuggestions.classList.remove('hidden');
+}
+
+function escapeHTML(value) {
+    return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
 }
 
 function displayMovies(movies) {
@@ -961,20 +2140,38 @@ function displayMovies(movies) {
 
         const rating = movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A';
         const date = movie.release_date ? movie.release_date.split('-')[0] : '';
+        const safeTitle = escapeHTML(movie.title || ui('Başlıksız Film', 'Untitled Movie'));
+        const reasons = Array.isArray(movie.recommendationReasons) ? movie.recommendationReasons : [];
+        const matchCount = (movie.recommendationMatchCount || 0) + (movie.behaviorMatchCount || 0) || reasons.length;
 
         // Handle placeholder for missing posters
         const posterHTML = posterPath
-            ? `<img src="${posterPath}" alt="${movie.title}" class="poster-image">`
-            : `<div class="placeholder-poster">🎬</div>`;
+            ? `<img src="${posterPath}" alt="${safeTitle}" class="poster-image" loading="lazy">`
+            : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
+        const matchBadgeHTML = reasons.length > 0
+            ? `<div class="personal-match-badge">${matchCount} ${ui('eşleşme', 'matches')}</div>`
+            : '';
+        const reasonHTML = reasons.length > 0
+            ? `<div class="recommendation-reason"><span>${ui('Neden?', 'Why?')}</span>${reasons.slice(0, 2).map(escapeHTML).join(' · ')}</div>`
+            : '';
+        const imdbSearchUrl = `https://www.imdb.com/find/?q=${encodeURIComponent(movie.original_title || movie.title || '')}&s=tt`;
+        const quickLinksHTML = `
+            <div class="quick-source-links" aria-label="${safeTitle} ${ui('dış kaynak bağlantıları', 'external links')}">
+                <a href="https://www.themoviedb.org/movie/${movie.id}" target="_blank" rel="noopener" title="${ui('TMDb sayfasını aç', 'Open TMDb page')}">TMDb</a>
+                <a href="${imdbSearchUrl}" target="_blank" rel="noopener" title="${ui("IMDb'de ara", 'Search on IMDb')}">IMDb</a>
+            </div>`;
 
         card.innerHTML = `
             <div class="poster-container">
-                <div class="rating-badge">⭐ ${rating}</div>
+                <div class="rating-badge"><span>TMDb</span> ${rating}</div>
+                ${matchBadgeHTML}
                 ${posterHTML}
+                ${quickLinksHTML}
             </div>
             <div class="movie-info">
-                <div class="movie-title" title="${movie.title}">${movie.title}</div>
+                <div class="movie-title" title="${safeTitle}">${safeTitle}</div>
                 <div class="movie-date">${date}</div>
+                ${reasonHTML}
             </div>
         `;
 
@@ -982,6 +2179,9 @@ function displayMovies(movies) {
         card.addEventListener('click', () => {
             showMovieDetails(movie.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        card.querySelectorAll('.quick-source-links a').forEach(link => {
+            link.addEventListener('click', event => event.stopPropagation());
         });
 
         movieGrid.appendChild(card);
@@ -1011,11 +2211,11 @@ function displayMoviesWithScores(movies) {
 
         const posterHTML = posterPath
             ? `<img src="${posterPath}" alt="${movie.title}" class="poster-image">`
-            : `<div class="placeholder-poster">🎬</div>`;
+            : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
 
         card.innerHTML = `
             <div class="poster-container">
-                <div class="rating-badge">⭐ ${rating}</div>
+                <div class="rating-badge"><span>TMDb</span> ${rating}</div>
                 <div class="similarity-badge" style="position: absolute; top: 30px; left: 8px; background: ${scoreColor}; color: #000; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: bold;">
                     ${(similarityScore * 100).toFixed(0)}%
                 </div>
@@ -1036,7 +2236,171 @@ function displayMoviesWithScores(movies) {
     });
 }
 
+function formatVoteCount(value) {
+    const count = Number(String(value || '').replaceAll(',', ''));
+    if (!Number.isFinite(count) || count <= 0) return ui('Oy sayısı yok', 'No vote count');
+    return `${new Intl.NumberFormat(localeCode(), { notation: 'compact', maximumFractionDigits: 1 }).format(count)} ${ui('oy', 'votes')}`;
+}
+
+function renderExternalRatings(movie, omdbData = null, state = 'ready') {
+    if (!externalRatingsGrid || !externalLinks) return;
+    const tmdbScore = movie.vote_average ? `${movie.vote_average.toFixed(1)}/10` : '—';
+    const imdbRating = omdbData?.imdbRating && omdbData.imdbRating !== 'N/A'
+        ? `${omdbData.imdbRating}/10`
+        : '—';
+    const rottenRating = omdbData?.Ratings?.find(rating => rating.Source === 'Rotten Tomatoes')?.Value || '—';
+    const metacriticRating = omdbData?.Metascore && omdbData.Metascore !== 'N/A'
+        ? `${omdbData.Metascore}/100`
+        : '—';
+    const pendingLabel = state === 'loading'
+        ? ui('Yükleniyor…', 'Loading…')
+        : (!OMDB_API_KEY ? ui('OMDb anahtarı gerekli', 'OMDb key required') : ui('Puan bulunamadı', 'Rating unavailable'));
+
+    const ratings = [
+        { key: 'tmdb', name: 'TMDb', score: tmdbScore, detail: formatVoteCount(movie.vote_count) },
+        { key: 'imdb', name: 'IMDb', score: imdbRating, detail: imdbRating === '—' ? pendingLabel : formatVoteCount(omdbData?.imdbVotes) },
+        { key: 'rotten', name: 'Rotten Tomatoes', score: rottenRating, detail: rottenRating === '—' ? pendingLabel : 'Tomatometer' },
+        { key: 'metacritic', name: 'Metacritic', score: metacriticRating, detail: metacriticRating === '—' ? pendingLabel : 'Metascore' }
+    ];
+
+    externalRatingsGrid.innerHTML = ratings.map(rating => `
+        <article class="external-rating-card ${rating.key}">
+            <span class="rating-source-name">${rating.name}</span>
+            <strong>${rating.score}</strong>
+            <small>${rating.detail}</small>
+        </article>
+    `).join('');
+
+    const safeOriginalTitle = encodeURIComponent(movie.original_title || movie.title || '');
+    const imdbLink = movie.imdb_id
+        ? `https://www.imdb.com/title/${movie.imdb_id}/`
+        : `https://www.imdb.com/find/?q=${safeOriginalTitle}&s=tt`;
+    externalLinks.innerHTML = `
+        <a class="source-link tmdb" href="https://www.themoviedb.org/movie/${movie.id}" target="_blank" rel="noopener">${ui("TMDb'de Aç", 'Open on TMDb')} ↗</a>
+        <a class="source-link imdb" href="${imdbLink}" target="_blank" rel="noopener">${ui("IMDb'de Aç", 'Open on IMDb')} ↗</a>
+        <a class="source-link rotten" href="https://www.rottentomatoes.com/search?search=${safeOriginalTitle}" target="_blank" rel="noopener">${ui("Rotten Tomatoes'ta Ara", 'Search Rotten Tomatoes')} ↗</a>
+        <a class="source-link metacritic" href="https://www.metacritic.com/search/${safeOriginalTitle}/?page=1&category=2" target="_blank" rel="noopener">${ui("Metacritic'te Ara", 'Search Metacritic')} ↗</a>
+    `;
+}
+
+async function loadExternalRatings(movie) {
+    activeExternalRatingsMovieId = movie.id;
+    renderExternalRatings(movie, null, OMDB_API_KEY ? 'loading' : 'ready');
+    if (!OMDB_API_KEY || !movie.imdb_id) return;
+
+    try {
+        const response = await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}&i=${encodeURIComponent(movie.imdb_id)}&plot=short`);
+        if (!response.ok) throw new Error(`OMDb request failed: ${response.status}`);
+        const data = await response.json();
+        if (data.Response === 'False') throw new Error(data.Error || 'OMDb result unavailable');
+        if (activeExternalRatingsMovieId === movie.id) renderExternalRatings(movie, data);
+    } catch (err) {
+        console.error('External ratings error:', err);
+        if (activeExternalRatingsMovieId === movie.id) renderExternalRatings(movie, null, 'error');
+    }
+}
+
+const WATCH_PROVIDER_GROUPS = [
+    ['flatrate', 'Abonelik', 'Subscription'],
+    ['free', 'Ücretsiz', 'Free'],
+    ['ads', 'Reklamlı', 'With ads'],
+    ['rent', 'Kirala', 'Rent'],
+    ['buy', 'Satın al', 'Buy']
+];
+
+function renderWatchProviders(providerData) {
+    const container = document.getElementById('watchProvidersContainer');
+    if (!container) return;
+
+    container.replaceChildren();
+    const regionCode = watchRegion();
+    const regionProviders = providerData?.results?.[regionCode];
+    const availableGroups = WATCH_PROVIDER_GROUPS
+        .map(([key, turkish, english]) => ({
+            key,
+            label: ui(turkish, english),
+            providers: Array.isArray(regionProviders?.[key])
+                ? [...regionProviders[key]].sort((a, b) => (a.display_priority ?? 999) - (b.display_priority ?? 999))
+                : []
+        }))
+        .filter(group => group.providers.length);
+
+    const heading = document.createElement('div');
+    heading.className = 'watch-providers-heading';
+    const title = document.createElement('h3');
+    title.textContent = ui('Türkiye’de Nerede İzlenir?', 'Where to Watch in the United States');
+    heading.append(title);
+
+    const region = document.createElement('span');
+    region.textContent = regionCode;
+    heading.append(region);
+    container.append(heading);
+
+    if (!availableGroups.length) {
+        const unavailable = document.createElement('p');
+        unavailable.className = 'watch-providers-unavailable';
+        unavailable.textContent = ui(
+            'Bu film için Türkiye’de doğrulanmış bir izleme seçeneği bulunamadı.',
+            'No verified watch option was found for this movie in the United States.'
+        );
+        container.append(unavailable);
+        return;
+    }
+
+    const watchLink = regionProviders.link || justWatchCountryUrl();
+    for (const group of availableGroups) {
+        const section = document.createElement('div');
+        section.className = 'watch-provider-group';
+
+        const label = document.createElement('h4');
+        label.textContent = group.label;
+        section.append(label);
+
+        const list = document.createElement('div');
+        list.className = 'watch-provider-list';
+        for (const provider of group.providers) {
+            const link = document.createElement('a');
+            link.className = 'watch-provider-card';
+            link.href = watchLink;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.title = ui(
+                `${provider.provider_name} seçeneklerini aç`,
+                `View ${provider.provider_name} options`
+            );
+
+            if (provider.logo_path) {
+                const logo = document.createElement('img');
+                logo.src = `${PROVIDER_LOGO_BASE_URL}${provider.logo_path}`;
+                logo.alt = '';
+                logo.loading = 'lazy';
+                link.append(logo);
+            }
+
+            const name = document.createElement('span');
+            name.textContent = provider.provider_name;
+            link.append(name);
+            list.append(link);
+        }
+        section.append(list);
+        container.append(section);
+    }
+
+    const attribution = document.createElement('p');
+    attribution.className = 'watch-providers-attribution';
+    attribution.append(`${ui('İzleme bilgileri', 'Watch availability by')} `);
+    const justWatchLink = document.createElement('a');
+    justWatchLink.href = justWatchCountryUrl();
+    justWatchLink.target = '_blank';
+    justWatchLink.rel = 'noopener';
+    justWatchLink.textContent = 'JustWatch';
+    attribution.append(justWatchLink, ui(' tarafından sağlanır.', '.'));
+    container.append(attribution);
+}
+
 async function showMovieDetails(movieId) {
+    document.body.classList.add('details-mode');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     showLoading(true);
     movieGrid.classList.add('hidden');
     sectionTitle.classList.add('hidden');
@@ -1044,22 +2408,35 @@ async function showMovieDetails(movieId) {
 
     try {
         // Fetch Details
-        const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=tr-TR`;
+        const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         const detailsRes = await fetch(detailsUrl);
         const movie = await detailsRes.json();
+        movieDetails.style.setProperty(
+            '--detail-backdrop',
+            movie.backdrop_path ? `url("${BACKDROP_BASE_URL}${movie.backdrop_path}")` : 'none'
+        );
 
-        // Fetch Videos (Trailers)
+        // Fetch videos and Türkiye watch availability independently so an
+        // optional source failure never prevents the movie details from opening.
         const videosUrl = `${BASE_URL}/movie/${movieId}/videos?api_key=${API_KEY}&language=en-US`; // Videos often better in English fallback or tr-TR
-        // Note: For trailers, sometimes English is more available. Let's try to filter.
-        const videosRes = await fetch(videosUrl);
-        const videosData = await videosRes.json();
+        const providersUrl = `${BASE_URL}/movie/${movieId}/watch/providers?api_key=${API_KEY}`;
+        const [videosData, providersData] = await Promise.all([
+            fetch(videosUrl)
+                .then(response => response.ok ? response.json() : { results: [] })
+                .catch(() => ({ results: [] })),
+            fetch(providersUrl)
+                .then(response => response.ok ? response.json() : null)
+                .catch(() => null)
+        ]);
 
         // Populate UI
         detailTitle.textContent = movie.title;
         detailDate.textContent = movie.release_date ? movie.release_date.split('-')[0] : '';
-        detailRating.textContent = `⭐ ${movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A'}`;
-        detailRuntime.textContent = movie.runtime ? `${movie.runtime} dk` : '';
-        detailOverview.textContent = movie.overview || "Özet bilgisi bulunmuyor.";
+        detailRating.textContent = `TMDb ${movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A'}`;
+        detailRuntime.textContent = movie.runtime ? ui(`${movie.runtime} dk`, `${movie.runtime} min`) : '';
+        detailOverview.textContent = movie.overview || ui('Özet bilgisi bulunmuyor.', 'No overview is available.');
+        loadExternalRatings(movie);
+        renderWatchProviders(providersData);
 
         // Stremio Link
         const stremioContainer = document.getElementById('stremioContainer');
@@ -1068,31 +2445,13 @@ async function showMovieDetails(movieId) {
                 const webStremioUrl = `https://web.stremio.com/#/detail/movie/${movie.imdb_id}/${movie.imdb_id}`;
                 stremioContainer.innerHTML = `
                     <a href="${webStremioUrl}" class="stremio-btn" target="_blank" rel="noopener">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                        </svg>
-                        Stremio'da İzle
+                        <i class="ph-fill ph-play" aria-hidden="true"></i>
+                        ${ui("Stremio'da İzle", 'Watch on Stremio')}
                     </a>
-                    <div class="filter-group">
-                        <label>Platform:</label>
-                        <select id="platformFilter">
-                            <option value="">Tüm Platformlar</option>
-                            <option value="8">Netflix</option>
-                            <option value="119">Prime Video</option>
-                            <option value="337">Disney+</option>
-                            <option value="15">Hulu</option>
-                            <option value="283">HBO Max</option>
-                            <option value="9">Apple TV+</option>
-                            <option value="386">HBO GO</option>
-                            <option value="190">Blu TV</option>
-                            <option value="392">GAİN</option>
-                        </select>
-                    </div>
-                    <button id="filterBtn" class="filter-btn">Filtrele</button>
-                    <span class="stremio-hint">Web tarayıcıda Stremio'da açar</span>
+                    <span class="stremio-hint">${ui("Web tarayıcıda Stremio'da açar", 'Opens Stremio in your web browser')}</span>
                 `;
             } else {
-                stremioContainer.innerHTML = '<p class="stremio-unavailable">Bu film için Stremio linki bulunamadı.</p>';
+                stremioContainer.innerHTML = `<p class="stremio-unavailable">${ui('Bu film için Stremio linki bulunamadı.', 'No Stremio link is available for this movie.')}</p>`;
             }
         }
 
@@ -1103,10 +2462,8 @@ async function showMovieDetails(movieId) {
         if (watchlistBtn) {
             const inList = isInWatchlist(movie.id);
             watchlistBtn.innerHTML = `
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="${inList ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
-                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
-                </svg>
-                <span>${inList ? 'İzleme Listesinde' : 'İzleme Listesine Ekle'}</span>
+                <i class="${inList ? 'ph-fill' : 'ph'} ph-bookmark-simple" aria-hidden="true"></i>
+                <span>${inList ? ui('İzleme Listesinde', 'In Watchlist') : ui('İzleme Listesine Ekle', 'Add to Watchlist')}</span>
             `;
             watchlistBtn.className = `action-btn ${inList ? 'in-watchlist' : ''}`;
             
@@ -1119,10 +2476,8 @@ async function showMovieDetails(movieId) {
                 // Refresh button state
                 const newInList = isInWatchlist(movie.id);
                 watchlistBtn.innerHTML = `
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="${newInList ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
-                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
-                    </svg>
-                    <span>${newInList ? 'İzleme Listesinde' : 'İzleme Listesine Ekle'}</span>
+                    <i class="${newInList ? 'ph-fill' : 'ph'} ph-bookmark-simple" aria-hidden="true"></i>
+                    <span>${newInList ? ui('İzleme Listesinde', 'In Watchlist') : ui('İzleme Listesine Ekle', 'Add to Watchlist')}</span>
                 `;
                 watchlistBtn.className = `action-btn ${newInList ? 'in-watchlist' : ''}`;
             };
@@ -1152,23 +2507,41 @@ async function showMovieDetails(movieId) {
         } else {
             // Fallback or placeholder logic could go here
             detailPoster.src = '';
-            detailPoster.alt = 'Poster Yok';
+            detailPoster.alt = ui('Poster Yok', 'No poster');
         }
 
         // Find Trailer
-        const trailer = videosData.results.find(vid => vid.site === 'YouTube' && vid.type === 'Trailer') || videosData.results[0];
+        const youtubeVideos = (videosData.results || []).filter(video => video.site === 'YouTube');
+        const trailer = youtubeVideos.find(video => video.type === 'Trailer' && video.official)
+            || youtubeVideos.find(video => video.type === 'Trailer')
+            || youtubeVideos.find(video => video.type === 'Teaser')
+            || youtubeVideos[0];
 
-        if (trailer && trailer.site === 'YouTube') {
+        if (trailer) {
+            const youtubeWatchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(trailer.key)}`;
+            const playerId = `movieTrailerPlayer-${movie.id}`;
+            const widgetReferrer = window.location.href.split('#')[0];
+            trailerContainer.dataset.videoKey = trailer.key;
             trailerContainer.innerHTML = `
-                <iframe 
-                    src="https://www.youtube.com/embed/${trailer.key}?autoplay=0&rel=0" 
-                    title="YouTube video player" 
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                    allowfullscreen>
-                </iframe>
+                <div class="youtube-embed">
+                    <iframe
+                        id="${playerId}"
+                        src="https://www.youtube.com/embed/${encodeURIComponent(trailer.key)}?rel=0&playsinline=1&enablejsapi=1&widget_referrer=${encodeURIComponent(widgetReferrer)}"
+                        title="${escapeHTML(ui('Film fragmanı', 'Movie trailer'))}"
+                        loading="lazy"
+                        referrerpolicy="strict-origin-when-cross-origin"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowfullscreen>
+                    </iframe>
+                </div>
+                <a class="youtube-fallback-link" href="${youtubeWatchUrl}" target="_blank" rel="noopener">
+                    <i class="ph ph-youtube-logo" aria-hidden="true"></i>${ui("YouTube'da aç", 'Open on YouTube')}
+                </a>
             `;
+            monitorTrailerPlayer(playerId, trailer.key, youtubeWatchUrl);
         } else {
-            trailerContainer.innerHTML = '<p style="color: #666; text-align: center; padding: 20px;">Fragman bulunamadı.</p>';
+            delete trailerContainer.dataset.videoKey;
+            trailerContainer.innerHTML = `<p class="trailer-unavailable">${ui('Fragman bulunamadı.', 'No trailer is available.')}</p>`;
         }
 
         initShareButtons(movie);
@@ -1182,14 +2555,14 @@ async function showMovieDetails(movieId) {
         if (submitComment && commentText) {
             submitComment.onclick = () => {
                 if (!currentUser) {
-                    showNotification('Önce giriş yapmalısınız!', 'error');
+                    showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
                     showModal(loginModal);
                     return;
                 }
                 
                 const text = commentText.value.trim();
                 if (!text) {
-                    showNotification('Yorum yazmalısınız!', 'error');
+                    showNotification(ui('Yorum yazmalısınız!', 'Please write a comment!'), 'error');
                     return;
                 }
                 
@@ -1202,19 +2575,9 @@ async function showMovieDetails(movieId) {
                 saveComment(movie.id, comment);
                 displayComments(movie.id);
                 commentText.value = '';
-                showNotification('Yorumunuz eklendi!');
+                showNotification(ui('Yorumunuz eklendi!', 'Your comment was added!'));
             };
         }
-
-        // Platform Filter Event
-const platformFilter = document.getElementById('platformFilter');
-if (platformFilter) {
-    platformFilter.addEventListener('change', () => {
-        if (platformFilter.value) {
-            applyFilters();
-        }
-    });
-}
 
 // Collaborative Filtering - Simple version based on user ratings
 function getCollaborativeRecommendations() {
@@ -1273,10 +2636,13 @@ function addToList(listId, movie) {
         showNotification('Listeye eklendi!');
     }
 }
-        const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=tr-TR`;
+        const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`;
         const recommendRes = await fetch(recommendUrl);
         const recommendData = await recommendRes.json();
-        displaySimilarMovies(recommendData.results ? recommendData.results.slice(0, 20) : []);
+        const similarMovies = recommendData.results
+            ? rankHybridRecommendations(recommendData.results, { signals: buildUserSignals(currentUser) }, 20)
+            : [];
+        displaySimilarMovies(similarMovies);
 
         // Show Details View
         loading.classList.add('hidden');
@@ -1284,7 +2650,7 @@ function addToList(listId, movie) {
 
     } catch (err) {
         console.error(err);
-        showError('Film detayları yüklenirken bir hata oluştu.');
+        showError(ui('Film detayları yüklenirken bir hata oluştu.', 'An error occurred while loading movie details.'));
         closeMovieDetails(); // Fallback to grid
     } finally {
         showLoading(false);
@@ -1292,10 +2658,15 @@ function addToList(listId, movie) {
 }
 
 function closeMovieDetails() {
+    document.body.classList.remove('details-mode');
+    movieDetails.style.removeProperty('--detail-backdrop');
     movieDetails.classList.add('hidden');
+    delete trailerContainer.dataset.videoKey;
     trailerContainer.innerHTML = ''; // Stop video
     const stremioContainer = document.getElementById('stremioContainer');
     if (stremioContainer) stremioContainer.innerHTML = '';
+    const watchProvidersContainer = document.getElementById('watchProvidersContainer');
+    if (watchProvidersContainer) watchProvidersContainer.replaceChildren();
     similarGrid.innerHTML = '';
     sectionTitle.classList.remove('hidden');
     movieGrid.classList.remove('hidden');
@@ -1304,7 +2675,7 @@ function closeMovieDetails() {
 function displaySimilarMovies(movies) {
     similarGrid.innerHTML = '';
     if (movies.length === 0) {
-        similarGrid.innerHTML = '<p style="color: #666;">Benzer film bulunamadı.</p>';
+        similarGrid.innerHTML = `<p style="color: #666;">${ui('Benzer film bulunamadı.', 'No similar movies found.')}</p>`;
         return;
     }
     movies.forEach(movie => {
@@ -1317,10 +2688,10 @@ function displaySimilarMovies(movies) {
         const date = movie.release_date ? movie.release_date.split('-')[0] : '';
         const posterHTML = posterPath
             ? `<img src="${posterPath}" alt="${movie.title}" class="poster-image">`
-            : `<div class="placeholder-poster">🎬</div>`;
+            : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
         card.innerHTML = `
             <div class="poster-container">
-                <div class="rating-badge">⭐ ${rating}</div>
+                <div class="rating-badge"><span>TMDb</span> ${rating}</div>
                 ${posterHTML}
             </div>
             <div class="movie-info">
@@ -1343,7 +2714,7 @@ function showLoading(isLoading) {
     } else {
         loading.classList.add('hidden');
         // Only show grid if we're NOT in details mode
-        if (movieDetails.classList.contains('hidden')) {
+        if (movieDetails.classList.contains('hidden') && errorDiv.classList.contains('hidden')) {
             movieGrid.classList.remove('hidden');
         }
     }
@@ -1351,7 +2722,7 @@ function showLoading(isLoading) {
 
 function showError(message) {
     if (message) {
-        errorDiv.textContent = message;
+        errorDiv.textContent = localizeRuntimeText(message);
         errorDiv.classList.remove('hidden');
         movieGrid.classList.add('hidden');
         movieDetails.classList.add('hidden');
