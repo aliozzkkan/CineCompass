@@ -156,6 +156,13 @@ test('detaylı keşif TMDb discover ve keyword uçlarını kullanıyor', () => {
     assert.match(appSource, /with_genres=/);
 });
 
+test('kişisel önerilerin altında saklı cevherler bölümü bulunuyor', () => {
+    assert.match(indexSource, /id="hiddenGemsSection"/);
+    assert.match(indexSource, /id="hiddenGemsGrid"/);
+    assert.match(appSource, /rankHiddenGemRecommendations/);
+    assert.match(appSource, /vote_average\.desc/);
+});
+
 test('farklı kategorilerdeki seçimler korunup birlikte sorgulanıyor', () => {
     assert.match(appSource, /getDiscoverySelectionKey/);
     assert.match(appSource, /getSelectedDiscoveryPreferences/);

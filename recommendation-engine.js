@@ -88,6 +88,30 @@ function popularityScore(movie) {
     return Math.min(1, Math.log1p(Math.max(0, Number(movie.popularity || 0))) / Math.log(151));
 }
 
+export function movieNotorietyScore(movie) {
+    const popularity = Math.min(1, Math.log1p(Math.max(0, Number(movie.popularity || 0))) / Math.log(201));
+    const votes = Math.min(1, Math.log1p(Math.max(0, Number(movie.vote_count || 0))) / Math.log(10001));
+    return popularity * 0.45 + votes * 0.55;
+}
+
+function minimumHiddenGemVotes(movie, currentYear) {
+    const releaseYear = Number(String(movie.release_date || '').slice(0, 4));
+    if (!Number.isFinite(releaseYear)) return 60;
+    const age = Math.max(0, currentYear - releaseYear);
+    if (age <= 2) return 30;
+    if (age <= 10) return 60;
+    return 100;
+}
+
+export function isHiddenGemCandidate(movie, currentYear = new Date().getFullYear()) {
+    const rating = Number(movie?.vote_average || 0);
+    const votes = Number(movie?.vote_count || 0);
+    return Boolean(movie?.id) &&
+        rating >= 6.3 &&
+        votes >= minimumHiddenGemVotes(movie, currentYear) &&
+        movieNotorietyScore(movie) <= 0.86;
+}
+
 export function scoreHybridMovie(movie, context = {}) {
     const signals = context.signals || buildUserSignals(null);
     const themeMatches = Number(movie.recommendationMatchCount || 0);
@@ -184,5 +208,40 @@ export function rankHybridRecommendations(movies, context = {}, limit = 20) {
         .map(movie => ({ ...movie, hybridScore: scoreHybridMovie(movie, context) }))
         .filter(movie => Number.isFinite(movie.hybridScore))
         .sort((a, b) => b.hybridScore - a.hybridScore);
+    return diversifyRecommendations(scored, limit);
+}
+
+export function rankHiddenGemRecommendations(movies, context = {}, limit = 10) {
+    const excludedIds = context.excludedIds instanceof Set
+        ? context.excludedIds
+        : new Set(context.excludedIds || []);
+    const uniqueMovies = new Map();
+    movies.forEach(movie => {
+        if (movie?.id && !excludedIds.has(movie.id) && !uniqueMovies.has(movie.id)) {
+            uniqueMovies.set(movie.id, movie);
+        }
+    });
+
+    const scored = [...uniqueMovies.values()]
+        .filter(movie => {
+            if (isHiddenGemCandidate(movie, context.currentYear)) return true;
+            return Number(movie.vote_average || 0) >= 6 &&
+                Number(movie.vote_count || 0) >= 20 &&
+                movieNotorietyScore(movie) <= 0.92;
+        })
+        .map(movie => {
+            const relevance = scoreHybridMovie(movie, context);
+            const qualificationBonus = isHiddenGemCandidate(movie, context.currentYear) ? 6 : 0;
+            const hiddenGemScore = relevance - movieNotorietyScore(movie) * 24 + qualificationBonus;
+            return {
+                ...movie,
+                isHiddenGem: true,
+                hiddenGemScore: Math.round(hiddenGemScore * 100) / 100,
+                hybridScore: hiddenGemScore
+            };
+        })
+        .filter(movie => Number.isFinite(movie.hybridScore))
+        .sort((a, b) => b.hybridScore - a.hybridScore);
+
     return diversifyRecommendations(scored, limit);
 }

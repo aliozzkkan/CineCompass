@@ -4,6 +4,9 @@ import test from 'node:test';
 import {
     buildUserSignals,
     diversifyRecommendations,
+    isHiddenGemCandidate,
+    movieNotorietyScore,
+    rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
 } from '../recommendation-engine.js';
@@ -87,4 +90,35 @@ test('tema ve davranış eşleşmeleri temel kalite puanından daha güçlü sin
     const matched = movie(30, [878], { recommendationMatchCount: 2, vote_average: 6 });
     const popular = movie(31, [878], { popularity: 150, vote_average: 9, vote_count: 5000 });
     assert.ok(scoreHybridMovie(matched, { signals }) > scoreHybridMovie(popular, { signals }));
+});
+
+test('saklı cevher filtresi film yaşına göre yeterli oy ve kalite arıyor', () => {
+    assert.equal(isHiddenGemCandidate(movie(40, [18], {
+        vote_average: 7.1, vote_count: 35, popularity: 8, release_date: '2025-01-10'
+    }), 2026), true);
+    assert.equal(isHiddenGemCandidate(movie(41, [18], {
+        vote_average: 7.1, vote_count: 35, popularity: 8, release_date: '2005-01-10'
+    }), 2026), false);
+    assert.ok(movieNotorietyScore(movie(42, [18], { vote_count: 5000, popularity: 150 })) >
+        movieNotorietyScore(movie(43, [18], { vote_count: 150, popularity: 12 })));
+});
+
+test('saklı cevher sıralaması ana önerileri tekrar etmeden 10 film döndürüyor', () => {
+    const signals = buildUserSignals(null, now);
+    const candidates = Array.from({ length: 16 }, (_, index) => movie(100 + index, [18 + index % 3], {
+        vote_average: 6.5 + (index % 5) * 0.2,
+        vote_count: 120 + index * 20,
+        popularity: 8 + index,
+        release_date: '2018-05-10',
+        recommendationMatchCount: 1
+    }));
+    const hiddenGems = rankHiddenGemRecommendations(candidates, {
+        signals,
+        currentYear: 2026,
+        excludedIds: new Set([100, 101])
+    }, 10);
+
+    assert.equal(hiddenGems.length, 10);
+    assert.ok(hiddenGems.every(item => item.isHiddenGem));
+    assert.ok(hiddenGems.every(item => item.id !== 100 && item.id !== 101));
 });

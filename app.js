@@ -1,6 +1,7 @@
 import {
     buildUserSignals,
     diversifyRecommendations,
+    rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
 } from './recommendation-engine.js';
@@ -69,6 +70,8 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     '120 dk ve altı': '120 min or less', '150 dk ve altı': '150 min or less', 'Temizle': 'Clear',
     'Filtreleri Uygula': 'Apply filters', 'Aktif filtreler:': 'Active filters:', 'Henüz filtre seçilmedi': 'No filters selected',
     'SANA ÖZEL FİLMLER': 'MOVIES FOR YOU', 'Kartlara tıklayarak ayrıntıları gör': 'Select a card to view details',
+    'SANA ÖZEL KEŞİFLER': 'PERSONAL DISCOVERIES', 'SAKLI CEVHERLER': 'HIDDEN GEMS',
+    'Yüksek eşleşmeli, kaliteli ve daha az bilinen filmler.': 'High-match, quality films that are less widely known.',
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
     'İzleme Listesine Ekle': 'Add to Watchlist', 'Özel Listeye Ekle': 'Add to Custom List', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
@@ -304,6 +307,8 @@ const searchInput = document.getElementById('searchInput');
 const searchBtn = document.getElementById('searchBtn');
 const movieGrid = document.getElementById('movieGrid');
 const sectionTitle = document.getElementById('sectionTitle');
+const hiddenGemsSection = document.getElementById('hiddenGemsSection');
+const hiddenGemsGrid = document.getElementById('hiddenGemsGrid');
 const loading = document.getElementById('loading');
 const errorDiv = document.getElementById('error');
 const searchSuggestions = document.getElementById('searchSuggestions');
@@ -1497,22 +1502,33 @@ async function fetchPersonalizedMovies() {
     sectionTitle.classList.remove('hidden');
 
     try {
-        const resultGroups = await Promise.all(preferences.map(async ({ category, theme }) => {
+        const fetchPreferenceGroup = async ({ category, theme }, hiddenGemSearch = false) => {
             const keywordId = await resolveKeywordId(theme.keyword);
             if (!keywordId) return { category, theme, movies: [] };
 
-            const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=popularity.desc&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&with_keywords=${keywordId}`;
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(`Personal discover request failed: ${response.status}`);
-            const data = await response.json();
-            return { category, theme, movies: data.results || [] };
-        }));
+            const sortBy = hiddenGemSearch ? 'vote_average.desc' : 'popularity.desc';
+            const pages = hiddenGemSearch ? [1, 2] : [1];
+            const pageResults = await Promise.all(pages.map(async page => {
+                const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=${sortBy}&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&with_keywords=${keywordId}&page=${page}`;
+                const response = await fetch(url);
+                if (!response.ok) throw new Error(`Personal discover request failed: ${response.status}`);
+                const data = await response.json();
+                return data.results || [];
+            }));
+            return { category, theme, movies: pageResults.flat() };
+        };
+
+        const [resultGroups, hiddenResultGroups] = await Promise.all([
+            Promise.all(preferences.map(preference => fetchPreferenceGroup(preference))),
+            Promise.all(preferences.slice(0, 6).map(preference => fetchPreferenceGroup(preference, true)))
+        ]);
 
         const signals = buildUserSignals(currentUser);
         const behavioralGroups = await fetchBehavioralRecommendationGroups(signals);
         const movieMap = new Map();
-        const mergeMovie = (movie, reason, field) => {
-            const existing = movieMap.get(movie.id) || {
+        const hiddenMovieMap = new Map();
+        const mergeMovie = (targetMap, movie, reason, field) => {
+            const existing = targetMap.get(movie.id) || {
                 ...movie,
                 recommendationReasons: [],
                 recommendationMatchCount: 0,
@@ -1522,20 +1538,29 @@ async function fetchPersonalizedMovies() {
                 existing.recommendationReasons.push(reason);
                 existing[field] = (existing[field] || 0) + 1;
             }
-            movieMap.set(movie.id, existing);
+            targetMap.set(movie.id, existing);
         };
 
         resultGroups.forEach(({ category, theme, movies }) => {
             movies.forEach(movie => {
                 const reason = getThemeDisplayLabel(theme);
-                mergeMovie(movie, reason, 'recommendationMatchCount');
+                mergeMovie(movieMap, movie, reason, 'recommendationMatchCount');
+            });
+        });
+
+        hiddenResultGroups.forEach(({ theme, movies }) => {
+            movies.forEach(movie => {
+                mergeMovie(hiddenMovieMap, movie, getThemeDisplayLabel(theme), 'recommendationMatchCount');
             });
         });
 
         behavioralGroups.forEach(({ seed, movies }) => {
             const seedTitle = seed.movie.title || seed.movie.original_title || ui('beğendiğin film', 'a movie you liked');
             const reason = ui(`${seedTitle} benzeri`, `Similar to ${seedTitle}`);
-            movies.forEach(movie => mergeMovie(movie, reason, 'behaviorMatchCount'));
+            movies.forEach(movie => {
+                mergeMovie(movieMap, movie, reason, 'behaviorMatchCount');
+                mergeMovie(hiddenMovieMap, movie, reason, 'behaviorMatchCount');
+            });
         });
 
         const personalizedMovies = rankHybridRecommendations(
@@ -1543,12 +1568,50 @@ async function fetchPersonalizedMovies() {
             { signals },
             20
         );
+        let hiddenGemMovies = rankHiddenGemRecommendations(
+            [...hiddenMovieMap.values(), ...movieMap.values()],
+            {
+                signals,
+                excludedIds: new Set(personalizedMovies.map(movie => movie.id))
+            },
+            10
+        );
+
+        if (hiddenGemMovies.length < 10) {
+            const uniqueCategories = [...new Map(
+                preferences.map(({ category }) => [category.id, category])
+            ).values()].slice(0, 3);
+            const fallbackGroups = await Promise.all(uniqueCategories.map(async category => {
+                const responses = await Promise.all([2, 3].map(page => fetch(
+                    `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=vote_average.desc&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&page=${page}`
+                )));
+                if (responses.some(response => !response.ok)) return { category, movies: [] };
+                const pages = await Promise.all(responses.map(response => response.json()));
+                return { category, movies: pages.flatMap(page => page.results || []) };
+            }));
+            fallbackGroups.forEach(({ category, movies }) => {
+                const reason = ui(`${category.label} keşfi`, `${getCategoryDisplayLabel(category)} discovery`);
+                movies.forEach(movie => mergeMovie(hiddenMovieMap, movie, reason, 'recommendationMatchCount'));
+            });
+            hiddenGemMovies = rankHiddenGemRecommendations(
+                [...hiddenMovieMap.values(), ...movieMap.values()],
+                {
+                    signals,
+                    excludedIds: new Set(personalizedMovies.map(movie => movie.id))
+                },
+                10
+            );
+        }
 
         if (personalizedMovies.length === 0) {
             showError('Zevk profiline uygun film bulunamadı. Profiline farklı temalar eklemeyi dene.');
             return;
         }
         displayMovies(personalizedMovies);
+        if (hiddenGemMovies.length > 0) {
+            displayMovies(hiddenGemMovies, hiddenGemsGrid);
+            hiddenGemsSection.classList.remove('hidden');
+        }
     } catch (err) {
         console.error(err);
         showError('Kişisel öneriler hazırlanamadı. Bağlantını ve API anahtarını kontrol et.');
@@ -2496,8 +2559,14 @@ function escapeHTML(value) {
         .replaceAll("'", '&#039;');
 }
 
-function displayMovies(movies) {
-    movieGrid.innerHTML = '';
+function hideHiddenGems() {
+    hiddenGemsSection?.classList.add('hidden');
+    hiddenGemsGrid?.replaceChildren();
+}
+
+function displayMovies(movies, targetGrid = movieGrid) {
+    if (targetGrid === movieGrid) hideHiddenGems();
+    targetGrid.innerHTML = '';
 
     movies.forEach((movie, index) => {
         const card = document.createElement('div');
@@ -2521,6 +2590,9 @@ function displayMovies(movies) {
         const matchBadgeHTML = reasons.length > 0
             ? `<div class="personal-match-badge">${matchCount} ${ui('eşleşme', 'matches')}</div>`
             : '';
+        const hiddenGemBadgeHTML = movie.isHiddenGem
+            ? `<div class="hidden-gem-badge">${ui('Saklı cevher', 'Hidden gem')}</div>`
+            : '';
         const reasonHTML = reasons.length > 0
             ? `<div class="recommendation-reason"><span>${ui('Neden?', 'Why?')}</span>${reasons.slice(0, 2).map(escapeHTML).join(' · ')}</div>`
             : '';
@@ -2536,6 +2608,7 @@ function displayMovies(movies) {
                 <div class="rating-badge"><span>TMDb</span> ${rating}</div>
                 ${matchBadgeHTML}
                 ${posterHTML}
+                ${hiddenGemBadgeHTML}
                 ${quickLinksHTML}
             </div>
             <div class="movie-info">
@@ -2554,7 +2627,7 @@ function displayMovies(movies) {
             link.addEventListener('click', event => event.stopPropagation());
         });
 
-        movieGrid.appendChild(card);
+        targetGrid.appendChild(card);
     });
 }
 
@@ -3435,6 +3508,7 @@ function showLoading(isLoading) {
     if (isLoading) {
         loading.classList.remove('hidden');
         movieGrid.classList.add('hidden');
+        hideHiddenGems();
     } else {
         loading.classList.add('hidden');
         // Only show grid if we're NOT in details mode
