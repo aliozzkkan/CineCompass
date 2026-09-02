@@ -103,13 +103,25 @@ function minimumHiddenGemVotes(movie, currentYear) {
     return 100;
 }
 
+function maximumHiddenGemVotes(movie, currentYear) {
+    const releaseYear = Number(String(movie.release_date || '').slice(0, 4));
+    if (!Number.isFinite(releaseYear)) return 750;
+    const age = Math.max(0, currentYear - releaseYear);
+    if (age <= 2) return 350;
+    if (age <= 10) return 750;
+    return 1200;
+}
+
 export function isHiddenGemCandidate(movie, currentYear = new Date().getFullYear()) {
     const rating = Number(movie?.vote_average || 0);
     const votes = Number(movie?.vote_count || 0);
+    const popularity = Number(movie?.popularity || 0);
     return Boolean(movie?.id) &&
-        rating >= 6.3 &&
+        rating >= 6.5 &&
         votes >= minimumHiddenGemVotes(movie, currentYear) &&
-        movieNotorietyScore(movie) <= 0.86;
+        votes <= maximumHiddenGemVotes(movie, currentYear) &&
+        popularity <= 12 &&
+        movieNotorietyScore(movie) <= 0.6;
 }
 
 export function scoreHybridMovie(movie, context = {}) {
@@ -223,16 +235,10 @@ export function rankHiddenGemRecommendations(movies, context = {}, limit = 10) {
     });
 
     const scored = [...uniqueMovies.values()]
-        .filter(movie => {
-            if (isHiddenGemCandidate(movie, context.currentYear)) return true;
-            return Number(movie.vote_average || 0) >= 6 &&
-                Number(movie.vote_count || 0) >= 20 &&
-                movieNotorietyScore(movie) <= 0.92;
-        })
+        .filter(movie => isHiddenGemCandidate(movie, context.currentYear))
         .map(movie => {
             const relevance = scoreHybridMovie(movie, context);
-            const qualificationBonus = isHiddenGemCandidate(movie, context.currentYear) ? 6 : 0;
-            const hiddenGemScore = relevance - movieNotorietyScore(movie) * 24 + qualificationBonus;
+            const hiddenGemScore = relevance - movieNotorietyScore(movie) * 24 + 6;
             return {
                 ...movie,
                 isHiddenGem: true,

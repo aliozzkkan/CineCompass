@@ -4,7 +4,7 @@ import {
     rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
-} from './recommendation-engine.js?v=18';
+} from './recommendation-engine.js?v=19';
 import {
     confirmEmailVerification,
     createMovieComment,
@@ -1579,7 +1579,7 @@ async function fetchPersonalizedMovies() {
                 signals,
                 excludedIds: new Set(personalizedMovies.map(movie => movie.id))
             },
-            10
+            24
         );
 
         if (hiddenGemMovies.length < 10) {
@@ -1604,9 +1604,10 @@ async function fetchPersonalizedMovies() {
                     signals,
                     excludedIds: new Set(personalizedMovies.map(movie => movie.id))
                 },
-                10
+                24
             );
         }
+        hiddenGemMovies = await refineStrictHiddenGems(hiddenGemMovies, 10);
 
         if (personalizedMovies.length === 0) {
             showError('Zevk profiline uygun film bulunamadı. Profiline farklı temalar eklemeyi dene.');
@@ -3317,17 +3318,18 @@ async function showMovieDetails(movieId) {
             };
         }
 
-        const relatedCandidates = await fetchRelatedMovieCandidates(movieId, movie.title);
+        const relatedCandidates = await fetchRelatedMovieCandidates(movie);
         const signals = buildUserSignals(currentUser);
         const similarMovies = rankHybridRecommendations(relatedCandidates, { signals }, 20);
-        const detailHiddenGems = rankHiddenGemRecommendations(
+        const detailHiddenGemCandidates = rankHiddenGemRecommendations(
             relatedCandidates,
             {
                 signals,
                 excludedIds: new Set([movieId, ...similarMovies.map(relatedMovie => relatedMovie.id)])
             },
-            10
+            24
         );
+        const detailHiddenGems = await refineStrictHiddenGems(detailHiddenGemCandidates, 10);
         displaySimilarMovies(similarMovies);
         displayDetailHiddenGems(detailHiddenGems);
 
@@ -3521,7 +3523,9 @@ function displaySimilarMovies(movies) {
     movies.forEach(movie => similarGrid.appendChild(createRelatedMovieCard(movie)));
 }
 
-async function fetchRelatedMovieCandidates(movieId, movieTitle) {
+async function fetchRelatedMovieCandidates(sourceMovie) {
+    const movieId = sourceMovie.id;
+    const movieTitle = sourceMovie.title || sourceMovie.original_title || ui('seçtiğin film', 'your selection');
     const endpoints = ['recommendations', 'similar'];
     const requests = endpoints.flatMap(endpoint => [1, 2].map(async page => {
         const url = `${BASE_URL}/movie/${movieId}/${endpoint}?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${page}`;
@@ -3535,6 +3539,32 @@ async function fetchRelatedMovieCandidates(movieId, movieTitle) {
             return [];
         }
     }));
+    const genreIds = (sourceMovie.genres || []).slice(0, 2).map(genre => genre.id).filter(Boolean);
+    const keywordIds = (sourceMovie.keywords?.keywords || []).slice(0, 4).map(keyword => keyword.id).filter(Boolean);
+    if (genreIds.length || keywordIds.length) {
+        [1, 2, 3].forEach(page => requests.push((async () => {
+            const params = new URLSearchParams({
+                api_key: API_KEY,
+                language: tmdbLanguage(),
+                sort_by: 'vote_average.desc',
+                include_adult: 'false',
+                'vote_count.gte': '30',
+                'vote_count.lte': '2500',
+                page: String(page)
+            });
+            if (genreIds.length) params.set('with_genres', genreIds.join(','));
+            if (keywordIds.length) params.set('with_keywords', keywordIds.join('|'));
+            try {
+                const response = await fetch(`${BASE_URL}/discover/movie?${params}`);
+                if (!response.ok) return [];
+                const data = await response.json();
+                return data.results || [];
+            } catch (error) {
+                console.warn(`Hidden gem discover request failed (page ${page}):`, error);
+                return [];
+            }
+        })()));
+    }
     const reason = ui(`${movieTitle} benzeri`, `Similar to ${movieTitle}`);
     const uniqueMovies = new Map();
     (await Promise.all(requests)).flat().forEach(movie => {
@@ -3546,6 +3576,30 @@ async function fetchRelatedMovieCandidates(movieId, movieTitle) {
         });
     });
     return [...uniqueMovies.values()];
+}
+
+async function refineStrictHiddenGems(movies, limit = 10) {
+    const majorStudioPattern = /\b(disney|warner|marvel|dc entertainment|dc studios|paramount|universal|20th century|sony pictures|columbia pictures|lucasfilm|pixar|dreamworks|bbc|toei|nickelodeon|cartoon network)\b/i;
+    const checkedMovies = await Promise.all(movies.slice(0, 24).map(async movie => {
+        try {
+            const response = await fetch(
+                `${BASE_URL}/movie/${movie.id}?api_key=${API_KEY}&language=${tmdbLanguage()}`
+            );
+            if (!response.ok) return null;
+            const details = await response.json();
+            const belongsToFranchise = Boolean(details.belongs_to_collection?.id);
+            const knownBudget = Number(details.budget || 0);
+            const knownRevenue = Number(details.revenue || 0);
+            const majorStudioProduction = (details.production_companies || [])
+                .some(company => majorStudioPattern.test(company.name || ''));
+            if (belongsToFranchise || majorStudioProduction || knownBudget >= 15000000 || knownRevenue >= 40000000) return null;
+            return movie;
+        } catch (error) {
+            console.warn(`Strict hidden gem validation failed (${movie.id}):`, error);
+            return null;
+        }
+    }));
+    return checkedMovies.filter(Boolean).slice(0, limit);
 }
 
 function hideDetailHiddenGems() {

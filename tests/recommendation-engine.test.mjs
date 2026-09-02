@@ -103,12 +103,29 @@ test('saklı cevher filtresi film yaşına göre yeterli oy ve kalite arıyor', 
         movieNotorietyScore(movie(43, [18], { vote_count: 150, popularity: 12 })));
 });
 
+test('çok bilinen gişe filmleri anlık popülerliği düşse bile saklı cevher sayılmıyor', () => {
+    const endgameLikeMovie = movie(44, [28, 878], {
+        vote_average: 8.2,
+        vote_count: 26000,
+        popularity: 12,
+        release_date: '2019-04-24'
+    });
+    const genuineHiddenGem = movie(45, [28, 878], {
+        vote_average: 7.2,
+        vote_count: 640,
+        popularity: 9,
+        release_date: '2019-04-24'
+    });
+    assert.equal(isHiddenGemCandidate(endgameLikeMovie, 2026), false);
+    assert.equal(isHiddenGemCandidate(genuineHiddenGem, 2026), true);
+});
+
 test('saklı cevher sıralaması ana önerileri tekrar etmeden 10 film döndürüyor', () => {
     const signals = buildUserSignals(null, now);
     const candidates = Array.from({ length: 16 }, (_, index) => movie(100 + index, [18 + index % 3], {
         vote_average: 6.5 + (index % 5) * 0.2,
         vote_count: 120 + index * 20,
-        popularity: 8 + index,
+        popularity: 5 + index % 7,
         release_date: '2018-05-10',
         recommendationMatchCount: 1
     }));

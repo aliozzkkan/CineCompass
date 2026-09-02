@@ -106,10 +106,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=18/);
-    assert.match(indexSource, /style\.css\?v=18/);
-    assert.match(appSource, /recommendation-engine\.js\?v=18/);
-    assert.match(serviceWorkerSource, /film-oneri-v18/);
+    assert.match(indexSource, /app\.js\?v=19/);
+    assert.match(indexSource, /style\.css\?v=19/);
+    assert.match(appSource, /recommendation-engine\.js\?v=19/);
+    assert.match(serviceWorkerSource, /film-oneri-v19/);
 });
 
 test('ana keşif kategorileri korunuyor', () => {
@@ -183,6 +183,14 @@ test('film detayında seçilen filme benzer saklı cevherler bulunuyor', () => {
     assert.match(appSource, /fetchRelatedMovieCandidates/);
     assert.match(appSource, /\['recommendations', 'similar'\]/);
     assert.match(appSource, /\/movie\/\$\{movieId\}\/\$\{endpoint\}/);
+    assert.match(appSource, /'vote_count\.lte': '2500'/);
+    assert.match(appSource, /with_keywords/);
+    assert.match(appSource, /refineStrictHiddenGems/);
+    assert.match(appSource, /belongs_to_collection/);
+    assert.match(appSource, /knownBudget >= 15000000/);
+    assert.match(appSource, /knownRevenue >= 40000000/);
+    assert.match(appSource, /majorStudioProduction/);
+    assert.match(appSource, /warner\|marvel\|dc entertainment/);
     assert.match(appSource, /displayDetailHiddenGems\(detailHiddenGems\)/);
 });
 
