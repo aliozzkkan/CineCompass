@@ -4,7 +4,7 @@ import {
     rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
-} from './recommendation-engine.js';
+} from './recommendation-engine.js?v=17';
 import {
     confirmEmailVerification,
     createMovieComment,
@@ -70,6 +70,7 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     '120 dk ve altı': '120 min or less', '150 dk ve altı': '150 min or less', 'Temizle': 'Clear',
     'Filtreleri Uygula': 'Apply filters', 'Aktif filtreler:': 'Active filters:', 'Henüz filtre seçilmedi': 'No filters selected',
     'SANA ÖZEL FİLMLER': 'MOVIES FOR YOU', 'Kartlara tıklayarak ayrıntıları gör': 'Select a card to view details',
+    'KİŞİSEL ÖNERİLER · SAKLI CEVHERLER': 'PERSONAL PICKS · HIDDEN GEMS',
     'SANA ÖZEL KEŞİFLER': 'PERSONAL DISCOVERIES', 'SAKLI CEVHERLER': 'HIDDEN GEMS',
     'Yüksek eşleşmeli, kaliteli ve daha az bilinen filmler.': 'High-match, quality films that are less widely known.',
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',

@@ -6,6 +6,7 @@ const appSource = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const manifestSource = await readFile(new URL('../manifest.json', import.meta.url), 'utf8');
 const appwriteSource = await readFile(new URL('../appwrite-service.js', import.meta.url), 'utf8');
+const serviceWorkerSource = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 
 test('detaylı keşif arayüzü gerekli kontrollere sahip', () => {
     for (const id of [
@@ -97,6 +98,17 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
     assert.match(appSource, /MAX_TASTE_SELECTIONS = 12/);
     assert.match(appSource, /recommendationReasons/);
     assert.match(appSource, /rankHybridRecommendations/);
+    const visibleBannerPosition = indexSource.indexOf('class="personalized-discovery-banner"');
+    const hiddenLegacyControlsPosition = indexSource.indexOf('class="legacy-filter-controls visually-hidden"');
+    assert.ok(visibleBannerPosition >= 0 && visibleBannerPosition < hiddenLegacyControlsPosition);
+    assert.match(indexSource, /KİŞİSEL ÖNERİLER · SAKLI CEVHERLER/);
+});
+
+test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
+    assert.match(indexSource, /app\.js\?v=17/);
+    assert.match(indexSource, /style\.css\?v=17/);
+    assert.match(appSource, /recommendation-engine\.js\?v=17/);
+    assert.match(serviceWorkerSource, /film-oneri-v17/);
 });
 
 test('ana keşif kategorileri korunuyor', () => {
