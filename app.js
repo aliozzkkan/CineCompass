@@ -4,7 +4,7 @@ import {
     rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
-} from './recommendation-engine.js?v=17';
+} from './recommendation-engine.js?v=18';
 import {
     confirmEmailVerification,
     createMovieComment,
@@ -73,6 +73,8 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'KİŞİSEL ÖNERİLER · SAKLI CEVHERLER': 'PERSONAL PICKS · HIDDEN GEMS',
     'SANA ÖZEL KEŞİFLER': 'PERSONAL DISCOVERIES', 'SAKLI CEVHERLER': 'HIDDEN GEMS',
     'Yüksek eşleşmeli, kaliteli ve daha az bilinen filmler.': 'High-match, quality films that are less widely known.',
+    'BU FİLME BENZER KEŞİFLER': 'DISCOVERIES SIMILAR TO THIS MOVIE', 'BENZER SAKLI CEVHERLER': 'SIMILAR HIDDEN GEMS',
+    'Seçtiğin filme benzeyen, kaliteli ve daha az bilinen filmler.': 'Quality, lesser-known films similar to your selection.',
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
     'İzleme Listesine Ekle': 'Add to Watchlist', 'Özel Listeye Ekle': 'Add to Custom List', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
@@ -372,6 +374,8 @@ const collectionTitle = document.getElementById('collectionTitle');
 const collectionName = document.getElementById('collectionName');
 const collectionGrid = document.getElementById('collectionGrid');
 const similarGrid = document.getElementById('similarGrid');
+const detailHiddenGemsSection = document.getElementById('detailHiddenGemsSection');
+const detailHiddenGemsGrid = document.getElementById('detailHiddenGemsGrid');
 const externalRatingsGrid = document.getElementById('externalRatingsGrid');
 const externalLinks = document.getElementById('externalLinks');
 let activeExternalRatingsMovieId = null;
@@ -3112,6 +3116,7 @@ async function showMovieDetails(movieId) {
     movieGrid.classList.add('hidden');
     sectionTitle.classList.add('hidden');
     movieDetails.classList.add('hidden'); // Hide until loaded
+    hideDetailHiddenGems();
 
     try {
         // Fetch Details
@@ -3312,13 +3317,19 @@ async function showMovieDetails(movieId) {
             };
         }
 
-        const recommendUrl = `${BASE_URL}/movie/${movieId}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`;
-        const recommendRes = await fetch(recommendUrl);
-        const recommendData = await recommendRes.json();
-        const similarMovies = recommendData.results
-            ? rankHybridRecommendations(recommendData.results, { signals: buildUserSignals(currentUser) }, 20)
-            : [];
+        const relatedCandidates = await fetchRelatedMovieCandidates(movieId, movie.title);
+        const signals = buildUserSignals(currentUser);
+        const similarMovies = rankHybridRecommendations(relatedCandidates, { signals }, 20);
+        const detailHiddenGems = rankHiddenGemRecommendations(
+            relatedCandidates,
+            {
+                signals,
+                excludedIds: new Set([movieId, ...similarMovies.map(relatedMovie => relatedMovie.id)])
+            },
+            10
+        );
         displaySimilarMovies(similarMovies);
+        displayDetailHiddenGems(detailHiddenGems);
 
         // Show Details View
         loading.classList.add('hidden');
@@ -3436,6 +3447,7 @@ function closeMovieDetails() {
     if (collectionGrid) collectionGrid.replaceChildren();
     collectionSection?.classList.add('hidden');
     similarGrid.innerHTML = '';
+    hideDetailHiddenGems();
     sectionTitle.classList.remove('hidden');
     movieGrid.classList.remove('hidden');
 }
@@ -3450,10 +3462,14 @@ function createRelatedMovieCard(movie, onSelect = null) {
     const posterHTML = posterPath
         ? `<img src="${posterPath}" alt="${safeTitle}" class="poster-image" loading="lazy">`
         : `<div class="placeholder-poster"><i class="ph ph-film-strip" aria-hidden="true"></i></div>`;
+    const hiddenGemBadgeHTML = movie.isHiddenGem
+        ? `<div class="hidden-gem-badge">${ui('Saklı cevher', 'Hidden gem')}</div>`
+        : '';
     card.innerHTML = `
         <div class="poster-container">
             <div class="rating-badge"><span>TMDb</span> ${rating}</div>
             ${posterHTML}
+            ${hiddenGemBadgeHTML}
         </div>
         <div class="movie-info">
             <div class="movie-title" title="${safeTitle}">${safeTitle}</div>
@@ -3503,6 +3519,45 @@ function displaySimilarMovies(movies) {
         return;
     }
     movies.forEach(movie => similarGrid.appendChild(createRelatedMovieCard(movie)));
+}
+
+async function fetchRelatedMovieCandidates(movieId, movieTitle) {
+    const endpoints = ['recommendations', 'similar'];
+    const requests = endpoints.flatMap(endpoint => [1, 2].map(async page => {
+        const url = `${BASE_URL}/movie/${movieId}/${endpoint}?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${page}`;
+        try {
+            const response = await fetch(url);
+            if (!response.ok) return [];
+            const data = await response.json();
+            return data.results || [];
+        } catch (error) {
+            console.warn(`Related movie request failed (${endpoint}, page ${page}):`, error);
+            return [];
+        }
+    }));
+    const reason = ui(`${movieTitle} benzeri`, `Similar to ${movieTitle}`);
+    const uniqueMovies = new Map();
+    (await Promise.all(requests)).flat().forEach(movie => {
+        if (!movie?.id || movie.id === movieId || uniqueMovies.has(movie.id)) return;
+        uniqueMovies.set(movie.id, {
+            ...movie,
+            recommendationReasons: [reason],
+            recommendationMatchCount: 1
+        });
+    });
+    return [...uniqueMovies.values()];
+}
+
+function hideDetailHiddenGems() {
+    detailHiddenGemsSection?.classList.add('hidden');
+    detailHiddenGemsGrid?.replaceChildren();
+}
+
+function displayDetailHiddenGems(movies) {
+    hideDetailHiddenGems();
+    if (!detailHiddenGemsSection || !detailHiddenGemsGrid || movies.length === 0) return;
+    movies.forEach(movie => detailHiddenGemsGrid.appendChild(createRelatedMovieCard(movie)));
+    detailHiddenGemsSection.classList.remove('hidden');
 }
 
 function showLoading(isLoading) {

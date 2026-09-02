@@ -7,6 +7,7 @@ const indexSource = await readFile(new URL('../index.html', import.meta.url), 'u
 const manifestSource = await readFile(new URL('../manifest.json', import.meta.url), 'utf8');
 const appwriteSource = await readFile(new URL('../appwrite-service.js', import.meta.url), 'utf8');
 const serviceWorkerSource = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
+const styleSource = await readFile(new URL('../style.css', import.meta.url), 'utf8');
 
 test('detaylı keşif arayüzü gerekli kontrollere sahip', () => {
     for (const id of [
@@ -105,10 +106,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=17/);
-    assert.match(indexSource, /style\.css\?v=17/);
-    assert.match(appSource, /recommendation-engine\.js\?v=17/);
-    assert.match(serviceWorkerSource, /film-oneri-v17/);
+    assert.match(indexSource, /app\.js\?v=18/);
+    assert.match(indexSource, /style\.css\?v=18/);
+    assert.match(appSource, /recommendation-engine\.js\?v=18/);
+    assert.match(serviceWorkerSource, /film-oneri-v18/);
 });
 
 test('ana keşif kategorileri korunuyor', () => {
@@ -173,6 +174,16 @@ test('kişisel önerilerin altında saklı cevherler bölümü bulunuyor', () =>
     assert.match(indexSource, /id="hiddenGemsGrid"/);
     assert.match(appSource, /rankHiddenGemRecommendations/);
     assert.match(appSource, /vote_average\.desc/);
+});
+
+test('film detayında seçilen filme benzer saklı cevherler bulunuyor', () => {
+    assert.match(indexSource, /id="detailHiddenGemsSection"/);
+    assert.match(indexSource, /id="detailHiddenGemsGrid"/);
+    assert.match(indexSource, /BENZER SAKLI CEVHERLER/);
+    assert.match(appSource, /fetchRelatedMovieCandidates/);
+    assert.match(appSource, /\['recommendations', 'similar'\]/);
+    assert.match(appSource, /\/movie\/\$\{movieId\}\/\$\{endpoint\}/);
+    assert.match(appSource, /displayDetailHiddenGems\(detailHiddenGems\)/);
 });
 
 test('farklı kategorilerdeki seçimler korunup birlikte sorgulanıyor', () => {
@@ -276,6 +287,10 @@ test('YouTube fragmanı kimlik bilgisi ve hata geri dönüşüyle sayfada oynat�
     assert.match(appSource, /widget_referrer=/);
     assert.match(appSource, /\[101, 150, 153\]/);
     assert.match(appSource, /renderTrailerEmbedFallback/);
+});
+
+test('YouTube fragmanı detay içeriğinin genişliğini aşmıyor', () => {
+    assert.match(styleSource, /\.trailer-container\s*\{[^}]*max-width:\s*760px/);
 });
 
 test('arama önerisine tıklamak ve arama yapmak seçilen filmin detayını açıyor', () => {

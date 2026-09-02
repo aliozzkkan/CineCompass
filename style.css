@@ -221,7 +221,7 @@ body.details-mode .details-view::after { content: ''; position: absolute; z-inde
 .action-btn { display: inline-flex; align-items: center; gap: 8px; }
 .rating-label { color: var(--muted); font-size: .72rem; }.star { color: #4f5b65; cursor: pointer; }.star.active, .star:hover { color: var(--amber); }
 .share-container { margin: 14px 0; }.share-btn { width: 38px; padding: 0; display: grid; place-items: center; }
-.trailer-container { margin-top: 20px; }.trailer-container:empty { display: none; }
+.trailer-container { width: 100%; max-width: 760px; margin-top: 20px; }.trailer-container:empty { display: none; }
 .youtube-embed { position: relative; height: 0; padding-bottom: 56.25%; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #020508; }
 .youtube-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .youtube-fallback-link { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: #d8dfe3; font-size: .7rem; font-weight: 700; }
@@ -289,6 +289,8 @@ body.details-mode .details-view::after { content: ''; position: absolute; z-inde
 .public-list-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: white; background: var(--surface); }
 .public-list-card:hover { border-color: var(--amber); }.public-list-card strong, .public-list-card span { display: block; }.public-list-card strong { overflow: hidden; font-size: .67rem; white-space: nowrap; text-overflow: ellipsis; }.public-list-card span { margin-top: 5px; color: var(--muted); font-size: .57rem; }
 .similar-section .section-heading { margin-bottom: 15px; }
+.detail-hidden-gems-section { border-top-color: rgba(255, 180, 59, .2); }
+.detail-hidden-gems-section .hidden-gems-heading { margin-bottom: 15px; }
 
 /* Modals */
 .modal { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 20px; background: rgba(2, 7, 11, .88); backdrop-filter: blur(10px); }
