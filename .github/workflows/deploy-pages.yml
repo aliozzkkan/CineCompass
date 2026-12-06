@@ -1,4 +1,4 @@
-name: GitHub Pages'e yayinla
+name: Deploy to GitHub Pages
 
 on:
   push:
@@ -21,18 +21,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Kaynak kodu al
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Node.js kur
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Testleri calistir
+      - name: Run tests
         run: npm test
 
-      - name: Uretim dosyalarini hazirla
+      - name: Build production bundle
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
@@ -43,14 +43,14 @@ jobs:
           APPWRITE_COMMENTS_TABLE_ID: ${{ secrets.APPWRITE_COMMENTS_TABLE_ID }}
         run: node scripts/build-production.mjs
 
-      - name: Pages'i yapilandir
+      - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Yayin paketini yukle
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
-      - name: Yayinla
+      - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

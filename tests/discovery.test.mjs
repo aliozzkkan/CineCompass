@@ -35,8 +35,8 @@ test('izleme listesi yenileme gerektirmeden kapanıp ana sayfaya dönebiliyor', 
     assert.match(appSource, /homepageMovies\.length/);
 });
 
-test('seçilen FilmÖneri pusula logosu header, favicon ve PWA alanlarında kullanılıyor', () => {
-    assert.match(indexSource, /assets\/filmoneri-logo-horizontal\.png/);
+test('seçilen CineCompass pusula logosu header, favicon ve PWA alanlarında kullanılıyor', () => {
+    assert.match(indexSource, /assets\/cinecompass-logo-horizontal\.png/);
     assert.match(indexSource, /assets\/icons\/favicon-32\.png/);
     assert.match(indexSource, /assets\/icons\/apple-touch-icon\.png/);
     assert.match(manifestSource, /assets\/icons\/icon-192x192\.png/);
@@ -106,10 +106,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=19/);
-    assert.match(indexSource, /style\.css\?v=19/);
-    assert.match(appSource, /recommendation-engine\.js\?v=19/);
-    assert.match(serviceWorkerSource, /film-oneri-v19/);
+    assert.match(indexSource, /app\.js\?v=20/);
+    assert.match(indexSource, /style\.css\?v=20/);
+    assert.match(appSource, /recommendation-engine\.js\?v=20/);
+    assert.match(serviceWorkerSource, /cinecompass-v20/);
 });
 
 test('ana keşif kategorileri korunuyor', () => {

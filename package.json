@@ -1,8 +1,20 @@
 {
-  "name": "film-oneri",
+  "name": "cinecompass",
   "version": "1.0.0",
+  "description": "Open-source movie discovery web app with deep subgenre filters, explainable personal recommendations and Turkish/English UI.",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "author": "aliozzkkan (https://github.com/aliozzkkan)",
+  "homepage": "https://aliozzkkan.github.io/CineCompass/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aliozzkkan/CineCompass.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aliozzkkan/CineCompass/issues"
+  },
+  "keywords": ["movies", "recommendations", "tmdb", "pwa", "appwrite", "vanilla-js"],
   "scripts": {
     "build": "node scripts/build-production.mjs",
     "test": "node --test tests/discovery.test.mjs tests/recommendation-engine.test.mjs",

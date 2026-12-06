@@ -4,7 +4,7 @@ import {
     rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
-} from './recommendation-engine.js?v=19';
+} from './recommendation-engine.js?v=20';
 import {
     confirmEmailVerification,
     createMovieComment,
@@ -21,15 +21,21 @@ import {
 } from './appwrite-service.js?v=3';
 
 // API Configuration
-const API_KEY = window.FILM_ONERI_CONFIG?.tmdbApiKey?.trim() || '';
-const OMDB_API_KEY = window.FILM_ONERI_RATINGS_CONFIG?.omdbApiKey?.trim() || '';
+const API_KEY = (window.CINECOMPASS_CONFIG || window.FILM_ONERI_CONFIG)?.tmdbApiKey?.trim() || '';
+const OMDB_API_KEY = (window.CINECOMPASS_RATINGS_CONFIG || window.FILM_ONERI_RATINGS_CONFIG)?.omdbApiKey?.trim() || '';
 const BASE_URL = 'https://api.themoviedb.org/3';
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 const PROVIDER_LOGO_BASE_URL = 'https://image.tmdb.org/t/p/w92';
 const PROFILE_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w185';
 const BACKDROP_BASE_URL = 'https://image.tmdb.org/t/p/original';
 const LANGUAGE_KEY = 'filmOneri_language';
-let currentLanguage = localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'tr';
+function detectInitialLanguage() {
+    const saved = localStorage.getItem(LANGUAGE_KEY);
+    if (saved === 'en' || saved === 'tr') return saved;
+    const preferred = navigator.languages?.length ? navigator.languages : [navigator.language || 'en'];
+    return String(preferred[0] || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+}
+let currentLanguage = detectInitialLanguage();
 
 const ui = (turkish, english) => currentLanguage === 'en' ? english : turkish;
 const tmdbLanguage = () => currentLanguage === 'en' ? 'en-US' : 'tr-TR';
@@ -78,7 +84,7 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'Filmler hazırlanıyor...': 'Preparing movies...', 'Geri Dön': 'Back', 'Film Başlığı': 'Movie Title',
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
     'İzleme Listesine Ekle': 'Add to Watchlist', 'Özel Listeye Ekle': 'Add to Custom List', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
-    'FilmÖneri Yorumları': 'FilmÖneri Comments',
+    'CineCompass Yorumları': 'CineCompass Comments',
     'Yorum Yap': 'Post Comment', 'Benzer Filmler': 'Similar Movies', 'Kayıt Ol': 'Create Account',
     'Hesabın yok mu?': 'Don’t have an account?', 'Zaten hesabın var mı?': 'Already have an account?',
     'E-postanı doğrula': 'Verify your email',
@@ -89,11 +95,11 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.': 'Choose 3–12 themes across categories. We’ll shape your movie feed around them.',
     'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile', 'Kişisel koleksiyonların': 'Your personal collections',
     'Özel Listelerim': 'My Custom Lists', 'Liste Oluştur': 'Create List',
-    'FilmÖneri — TMDb verileriyle desteklenmektedir.': 'FilmÖneri — Powered by TMDb data.'
+    'CineCompass — TMDb verileriyle desteklenmektedir.': 'CineCompass — Powered by TMDb data.'
 }));
 
 const ATTRIBUTE_EN_TRANSLATIONS = {
-    'Ana navigasyon': 'Main navigation', 'FilmÖneri ana sayfa': 'FilmÖneri home', 'Film ara': 'Search movies',
+    'Ana navigasyon': 'Main navigation', 'CineCompass ana sayfa': 'CineCompass home', 'Film ara': 'Search movies',
     'Film, dizi veya oyuncu ara...': 'Search movies, series or actors...', 'Rastgele film': 'Random movie',
     'İzleme listem': 'My watchlist', 'Dili değiştir': 'Change language', 'Film türleri': 'Movie genres',
     'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
@@ -104,7 +110,7 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
 
 function applyStaticTranslations() {
     document.documentElement.lang = currentLanguage;
-    document.title = ui('FilmÖneri — Detaylı Film Keşfi', 'FilmÖneri — Advanced Movie Discovery');
+    document.title = ui('CineCompass — Detaylı Film Keşfi', 'CineCompass — Advanced Movie Discovery');
     document.querySelector('meta[name="description"]')?.setAttribute('content', ui(
         'Türleri ve alt türleri birleştirerek tam aradığın filmi keşfet.',
         'Combine genres and subgenres to discover exactly the movie you want.'
@@ -1859,7 +1865,7 @@ const copyLink = document.getElementById('copyLink');
 function initShareButtons(movie) {
     if (shareTwitter) {
         shareTwitter.onclick = () => {
-            const text = ui(`${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`, `You should watch ${movie.title}! I discovered it on FilmÖneri.`);
+            const text = ui(`${movie.title} filmine bakmalısın! CineCompass'ta keşfettim.`, `You should watch ${movie.title}! I discovered it on CineCompass.`);
             const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
             window.open(url, '_blank');
         };
@@ -1867,7 +1873,7 @@ function initShareButtons(movie) {
     
     if (shareWhatsApp) {
         shareWhatsApp.onclick = () => {
-            const text = ui(`${movie.title} filmine bakmalısın! FilmÖneri'de keşfettim.`, `You should watch ${movie.title}! I discovered it on FilmÖneri.`);
+            const text = ui(`${movie.title} filmine bakmalısın! CineCompass'ta keşfettim.`, `You should watch ${movie.title}! I discovered it on CineCompass.`);
             const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
             window.open(url, '_blank');
         };

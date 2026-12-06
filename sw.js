@@ -1,18 +1,18 @@
-const CACHE_NAME = 'film-oneri-v19';
+const CACHE_NAME = 'cinecompass-v20';
 const urlsToCache = [
-    '/',
-    '/index.html',
-    '/style.css?v=19',
-    '/app.js?v=19',
-    '/appwrite-service.js?v=3',
-    '/recommendation-engine.js?v=19',
-    '/manifest.json',
-    '/assets/filmoneri-logo-horizontal.png',
-    '/assets/filmoneri-logo-icon.png',
-    '/assets/icons/favicon-32.png',
-    '/assets/icons/apple-touch-icon.png',
-    '/assets/icons/icon-192x192.png',
-    '/assets/icons/icon-512x512.png'
+    './',
+    './index.html',
+    './style.css?v=20',
+    './app.js?v=20',
+    './appwrite-service.js?v=3',
+    './recommendation-engine.js?v=20',
+    './manifest.json',
+    './assets/cinecompass-logo-horizontal.png',
+    './assets/cinecompass-logo-icon.png',
+    './assets/icons/favicon-32.png',
+    './assets/icons/apple-touch-icon.png',
+    './assets/icons/icon-192x192.png',
+    './assets/icons/icon-512x512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -41,10 +41,10 @@ self.addEventListener('fetch', (event) => {
             fetch(event.request)
                 .then((response) => {
                     const copy = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+                    caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
                     return response;
                 })
-                .catch(() => caches.match('/index.html'))
+                .catch(() => caches.match('./index.html'))
         );
         return;
     }

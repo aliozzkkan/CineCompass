@@ -1,14 +1,14 @@
 {
-  "name": "FilmÖneri - Film Keşif",
-  "short_name": "FilmÖneri",
-  "description": "Türkiye'nin en kapsamlı film öneri platformu",
-  "start_url": "/",
+  "name": "CineCompass — Movie Discovery",
+  "short_name": "CineCompass",
+  "description": "Open-source movie discovery with deep subgenre filters and explainable personal recommendations.",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#071019",
   "theme_color": "#071019",
   "orientation": "portrait",
-  "scope": "/",
-  "lang": "tr",
+  "scope": "./",
+  "lang": "en",
   "icons": [
     {
       "src": "assets/icons/icon-72x72.png",
@@ -53,33 +53,23 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["entertainment", "lifestyle"],
-  "screenshots": [
-    {
-      "src": "screenshot1.png",
-      "sizes": "1280x720",
-      "type": "image/png",
-      "form_factor": "wide"
-    },
-    {
-      "src": "screenshot2.png",
-      "sizes": "750x1334",
-      "type": "image/png",
-      "form_factor": "narrow"
-    }
+  "categories": [
+    "entertainment",
+    "lifestyle"
   ],
   "shortcuts": [
     {
-      "name": "Popüler Filmler",
-      "short_name": "Popüler",
-      "description": "Haftanın popüler filmlerini gör",
-      "url": "/?view=popular"
+      "name": "Popular Movies",
+      "short_name": "Popular",
+      "description": "See this week's popular movies",
+      "url": "./?view=popular"
     },
     {
-      "name": "İzleme Listem",
-      "short_name": "Listem",
-      "description": "İzleme listeni görüntüle",
-      "url": "/?view=watchlist"
+      "name": "My Watchlist",
+      "short_name": "Watchlist",
+      "description": "Open your watchlist",
+      "url": "./?view=watchlist"
     }
-  ]
+  ],
+  "id": "./"
 }

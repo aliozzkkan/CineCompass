@@ -34,3 +34,6 @@ yarn-error.log*
 
 # Windsurf
 windsurf_deployment.yaml
+
+# Local tooling
+.claude/

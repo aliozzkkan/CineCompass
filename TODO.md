@@ -1,11 +1,11 @@
-# FilmÖneri Yapılacaklar
+# CineCompass Yapılacaklar
 
 ## E-posta ve kimlik doğrulama
 
-- [ ] Appwrite'ın varsayılan doğrulama e-postası yerine FilmÖneri markalı bir akış kur.
-  - Gönderen: `FilmÖneri <noreply@appnor.io>`
-  - Konu: `FilmÖneri hesabınızı doğrulayın`
-  - FilmÖneri logolu, Türkçe/English uyumlu HTML e-posta şablonu kullan.
+- [ ] Appwrite'ın varsayılan doğrulama e-postası yerine CineCompass markalı bir akış kur.
+  - Gönderen: `CineCompass <noreply@appnor.io>`
+  - Konu: `CineCompass hesabınızı doğrulayın`
+  - CineCompass logolu, Türkçe/English uyumlu HTML e-posta şablonu kullan.
   - Birincil seçenek: Appwrite Function üzerinden özel doğrulama akışı ve e-posta gönderimi.
   - Alternatif: Appwrite Pro + Hostinger SMTP.
   - SPF, DKIM ve DMARC kayıtlarını doğrula.

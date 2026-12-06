@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FilmÖneri — Detaylı Film Keşfi</title>
+    <title>CineCompass — Detaylı Film Keşfi</title>
     <meta name="description" content="Türleri ve alt türleri birleştirerek tam aradığın filmi keşfet.">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <link rel="manifest" href="manifest.json">
@@ -16,14 +16,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
     <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
-    <link rel="stylesheet" href="style.css?v=19">
+    <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
     <section class="cinema-hero" id="home">
         <div class="hero-backdrop" id="heroBackdrop" aria-hidden="true"></div>
         <header class="site-header">
             <nav class="container header-content" aria-label="Ana navigasyon">
-                <a href="#home" class="logo" aria-label="FilmÖneri ana sayfa"><img class="logo-image" src="assets/filmoneri-logo-horizontal.png" alt="FilmÖneri"></a>
+                <a href="#home" class="logo" aria-label="CineCompass ana sayfa"><img class="logo-image" src="assets/cinecompass-logo-horizontal.png" alt="CineCompass"></a>
                 <div class="primary-nav">
                     <a href="#home" class="primary-nav-link active">Ana Sayfa</a>
                     <a href="#discovery" class="primary-nav-link">Keşfet</a>
@@ -140,7 +140,7 @@
                         <div id="watchProvidersContainer" class="watch-providers-container" aria-live="polite"></div>
                         <div id="stremioContainer" class="stremio-container"></div><div class="share-container"><button id="shareTwitter" class="share-btn" title="X'te paylaş"><i class="ph ph-x-logo"></i></button><button id="shareWhatsApp" class="share-btn" title="WhatsApp'ta paylaş"><i class="ph ph-whatsapp-logo"></i></button><button id="copyLink" class="share-btn" title="Bağlantıyı kopyala"><i class="ph ph-link"></i></button></div>
                         <div id="trailerContainer" class="trailer-container"></div>
-                        <section class="comments-section"><h3>FilmÖneri Yorumları</h3><div id="commentsList"></div><div class="comment-form"><textarea id="commentText" placeholder="Film hakkında ne düşünüyorsun?"></textarea><button id="submitComment" type="button">Yorum Yap</button></div></section>
+                        <section class="comments-section"><h3>CineCompass Yorumları</h3><div id="commentsList"></div><div class="comment-form"><textarea id="commentText" placeholder="Film hakkında ne düşünüyorsun?"></textarea><button id="submitComment" type="button">Yorum Yap</button></div></section>
                     </div>
                 </div>
                 <section id="tmdbReviewsSection" class="detail-expanded-section hidden" aria-labelledby="tmdbReviewsTitle"><div class="related-movies-heading"><h3 id="tmdbReviewsTitle" class="section-heading"></h3><span>TMDb</span></div><div id="tmdbReviewsList" class="tmdb-reviews-list"></div></section>
@@ -164,7 +164,7 @@
     <div id="tasteProfileModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tasteProfileTitle"><div class="modal-content taste-profile-modal-content"><button class="modal-close" id="closeTasteProfileModal" type="button">&times;</button><span class="taste-profile-kicker">Kişisel öneri motoru</span><h2 id="tasteProfileTitle">Hangi dünyaları seviyorsun?</h2><p class="taste-profile-intro">Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.</p><div id="tasteCategoryTabs" class="taste-category-tabs" role="tablist"></div><div id="tasteThemeGrid" class="taste-theme-grid"></div><div class="taste-profile-footer"><button id="resetTasteProfileBtn" class="filter-btn secondary" type="button">Profili Sıfırla</button><div class="taste-profile-save"><span id="tasteProfileCount">0 / 12 tema</span><button id="saveTasteProfileBtn" class="btn-primary" type="button" disabled>Profili Kaydet</button></div></div></div></div>
     <div id="customListsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="customListsTitle"><div class="modal-content custom-lists-modal-content"><button class="modal-close" id="closeCustomListsModal" type="button">&times;</button><span class="taste-profile-kicker">Kişisel koleksiyonların</span><h2 id="customListsTitle">Özel Listelerim</h2><form id="createListForm" class="create-list-form"><input id="newListName" type="text" maxlength="60" placeholder="Yeni liste adı" required><button class="btn-primary" type="submit">Liste Oluştur</button></form><p id="customListsHint" class="custom-lists-hint"></p><div id="customListsGrid" class="custom-lists-grid"></div></div></div>
     <div id="personModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="personName"><div class="modal-content person-modal-content"><button id="closePersonModal" class="modal-close" type="button" aria-label="Kapat">&times;</button><div id="personModalLoading" class="person-modal-loading"><div class="loader"></div><span>Oyuncu bilgileri yükleniyor...</span></div><div id="personModalBody" class="hidden"><div class="person-profile"><div id="personPortrait" class="person-portrait"></div><div class="person-profile-copy"><span class="taste-profile-kicker">TMDb PROFİLİ</span><h2 id="personName"></h2><div id="personMeta" class="person-meta"></div><p id="personBiography" class="person-biography"></p><a id="personTmdbLink" class="source-link tmdb" target="_blank" rel="noopener"></a></div></div><div class="person-filmography"><div class="related-movies-heading"><h3 id="personMoviesTitle" class="section-heading"></h3><span>TMDb</span></div><div id="personMoviesGrid" class="movie-grid person-movies-grid"></div></div></div></div></div>
-    <footer><div class="container"><p>FilmÖneri — TMDb verileriyle desteklenmektedir.</p></div></footer>
-    <script src="config.local.js"></script><script src="ratings.local.js"></script><script src="appwrite.local.js"></script><script src="https://cdn.jsdelivr.net/npm/appwrite@26.2.0"></script><script type="module" src="app.js?v=19"></script>
+    <footer><div class="container"><p>CineCompass — TMDb verileriyle desteklenmektedir.</p></div></footer>
+    <script src="config.local.js"></script><script src="ratings.local.js"></script><script src="appwrite.local.js"></script><script src="https://cdn.jsdelivr.net/npm/appwrite@26.2.0"></script><script type="module" src="app.js?v=20"></script>
 </body>
 </html>

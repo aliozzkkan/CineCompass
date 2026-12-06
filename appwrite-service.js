@@ -1,4 +1,4 @@
-const config = window.FILM_ONERI_APPWRITE_CONFIG || {};
+const config = window.CINECOMPASS_APPWRITE_CONFIG || window.FILM_ONERI_APPWRITE_CONFIG || {};
 const sdk = window.Appwrite;
 
 const endpoint = String(config.endpoint || '').trim();
