@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://aliozzkkan.github.io/CineCompass/"><strong>Canlı demo</strong></a> ·
+  <a href="https://cinecompass.appnor.io/"><strong>Canlı demo</strong></a> ·
+  <a href="https://aliozzkkan.github.io/CineCompass/">GitHub Pages yansısı</a> ·
   <a href="#kurulum">Kurulum</a> ·
   <a href="CONTRIBUTING.md">Katkı</a> ·
   <a href="README.md">English</a>

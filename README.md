@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://aliozzkkan.github.io/CineCompass/"><strong>Live demo</strong></a> ·
+  <a href="https://cinecompass.appnor.io/"><strong>Live demo</strong></a> ·
+  <a href="https://aliozzkkan.github.io/CineCompass/">GitHub Pages mirror</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="README.tr.md">Türkçe</a>
