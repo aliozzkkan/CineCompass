@@ -1,11 +1,11 @@
-const CACHE_NAME = 'cinecompass-v20';
+const CACHE_NAME = 'cinecompass-v21';
 const urlsToCache = [
     './',
     './index.html',
-    './style.css?v=20',
-    './app.js?v=20',
+    './style.css?v=21',
+    './app.js?v=21',
     './appwrite-service.js?v=3',
-    './recommendation-engine.js?v=20',
+    './recommendation-engine.js?v=21',
     './manifest.json',
     './assets/cinecompass-logo-horizontal.png',
     './assets/cinecompass-logo-icon.png',

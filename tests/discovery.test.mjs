@@ -106,10 +106,19 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=20/);
-    assert.match(indexSource, /style\.css\?v=20/);
-    assert.match(appSource, /recommendation-engine\.js\?v=20/);
-    assert.match(serviceWorkerSource, /cinecompass-v20/);
+    assert.match(indexSource, /app\.js\?v=21/);
+    assert.match(indexSource, /style\.css\?v=21/);
+    assert.match(appSource, /recommendation-engine\.js\?v=21/);
+    assert.match(serviceWorkerSource, /cinecompass-v21/);
+});
+
+test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
+    assert.match(indexSource, /id="homeFeedSentinel"/);
+    assert.match(indexSource, /id="homeFeedMoreBtn"/);
+    assert.match(appSource, /new IntersectionObserver/);
+    assert.match(appSource, /HOME_FEED_AUTO_PAGE_LIMIT = 10/);
+    assert.match(appSource, /homeFeed\.seenIds\.has\(movie\.id\)/);
+    assert.doesNotMatch(appSource.slice(appSource.indexOf('async function loadNextHomeFeedPage'), appSource.indexOf('homeFeedMoreBtn?.addEventListener')), /omdbapi/);
 });
 
 test('ana keşif kategorileri korunuyor', () => {

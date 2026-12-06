@@ -4,7 +4,7 @@ import {
     rankHiddenGemRecommendations,
     rankHybridRecommendations,
     scoreHybridMovie
-} from './recommendation-engine.js?v=20';
+} from './recommendation-engine.js?v=21';
 import {
     confirmEmailVerification,
     createMovieComment,
@@ -85,6 +85,7 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'Puanlar ve Kaynaklar': 'Ratings and Sources', 'Kaynakların kendi ölçeğinde': 'On each source’s own scale',
     'İzleme Listesine Ekle': 'Add to Watchlist', 'Özel Listeye Ekle': 'Add to Custom List', 'Puan Ver:': 'Rate:', 'Yorumlar': 'Comments',
     'CineCompass Yorumları': 'CineCompass Comments',
+    'Daha fazla film göster': 'Show more movies',
     'Yorum Yap': 'Post Comment', 'Benzer Filmler': 'Similar Movies', 'Kayıt Ol': 'Create Account',
     'Hesabın yok mu?': 'Don’t have an account?', 'Zaten hesabın var mı?': 'Already have an account?',
     'E-postanı doğrula': 'Verify your email',
@@ -340,6 +341,24 @@ let currentFeaturedMovie = null;
 let currentFeaturedTrailerKey = null;
 let activeResultsView = 'home';
 let homepageMovies = [];
+
+// Home feed (infinite scroll)
+const HOME_FEED_AUTO_PAGE_LIMIT = 10;
+const HOME_FEED_MAX_PAGES_PER_SOURCE = 20;
+const homeFeedFooter = document.getElementById('homeFeedFooter');
+const homeFeedSentinel = document.getElementById('homeFeedSentinel');
+const homeFeedStatus = document.getElementById('homeFeedStatus');
+const homeFeedMoreBtn = document.getElementById('homeFeedMoreBtn');
+const homeFeed = {
+    active: false,
+    loading: false,
+    exhausted: false,
+    autoPagesLoaded: 0,
+    sourceCursor: 0,
+    pages: {},
+    seenIds: new Set(),
+    observer: null
+};
 
 // Details Elements
 const movieDetails = document.getElementById('movie-details');
@@ -2006,7 +2025,7 @@ async function showHomeView({ updateHistory = true, scroll = true } = {}) {
     if (homepageMovies.length) {
         showError(null);
         sectionTitle.textContent = ui('BU HAFTA POPÜLER', 'POPULAR THIS WEEK');
-        displayMovies(homepageMovies);
+        renderHomeFeed();
     } else {
         await fetchPopularMovies();
     }
@@ -2181,7 +2200,6 @@ featuredWatchlistBtn?.addEventListener('click', () => {
 
 // Fetch Popular Movies for homepage
 async function fetchPopularMovies() {
-    console.log('Fetching popular movies...');
     updateResultsNavigation('home');
     showLoading(true);
     showError(null);
@@ -2192,17 +2210,17 @@ async function fetchPopularMovies() {
     try {
         // Fetch trending movies for the week
         const trendingUrl = `${BASE_URL}/trending/movie/week?api_key=${API_KEY}&language=${tmdbLanguage()}`;
-        console.log('URL:', trendingUrl);
         const trendingRes = await fetch(trendingUrl);
         const trendingData = await trendingRes.json();
-        console.log('Results:', trendingData.results?.length || 0, 'movies');
 
         if (!trendingData.results || trendingData.results.length === 0) {
             showError(ui('Popüler filmler yüklenemedi.', 'Popular movies could not be loaded.'));
         } else {
-            homepageMovies = trendingData.results.slice(0, 20);
+            resetHomeFeed();
+            homepageMovies = takeUnseenFeedMovies(trendingData.results.slice(0, 20));
+            homeFeed.pages.trending = 1;
             updateFeaturedHero(homepageMovies[0]);
-            if (activeResultsView === 'home') displayMovies(homepageMovies);
+            if (activeResultsView === 'home') renderHomeFeed();
         }
     } catch (err) {
         console.error('Error fetching popular movies:', err);
@@ -2211,6 +2229,151 @@ async function fetchPopularMovies() {
         showLoading(false);
     }
 }
+
+// --- Home feed: endless scrolling with rotating sources -------------------
+// Each new batch is a single TMDb request (20 movies). Sources rotate so the
+// feed feels varied, duplicates are skipped and automatic loading stops after
+// HOME_FEED_AUTO_PAGE_LIMIT batches, after which the user can opt in to more.
+function getHomeFeedSources() {
+    const sources = [
+        { id: 'trending', path: '/trending/movie/week', params: '' },
+        { id: 'popular', path: '/movie/popular', params: '' }
+    ];
+    const tasteGenreIds = [...new Set(tasteProfile
+        .map(getTastePreference)
+        .filter(Boolean)
+        .map(preference => preference.category.genreId)
+        .filter(Boolean))];
+    if (tasteGenreIds.length) {
+        sources.push({
+            id: 'taste',
+            path: '/discover/movie',
+            params: `&sort_by=popularity.desc&include_adult=false&vote_count.gte=100&with_genres=${tasteGenreIds.join('|')}`
+        });
+    }
+    sources.push(
+        { id: 'top-rated', path: '/movie/top_rated', params: '' },
+        { id: 'hidden', path: '/discover/movie', params: '&sort_by=vote_average.desc&include_adult=false&vote_count.gte=150&vote_count.lte=2500&vote_average.gte=7' }
+    );
+    return sources;
+}
+
+function resetHomeFeed() {
+    homeFeed.loading = false;
+    homeFeed.exhausted = false;
+    homeFeed.autoPagesLoaded = 0;
+    homeFeed.sourceCursor = 0;
+    homeFeed.pages = {};
+    homeFeed.seenIds = new Set();
+}
+
+function takeUnseenFeedMovies(movies) {
+    return (movies || []).filter(movie => {
+        if (!movie?.id || !movie.poster_path || homeFeed.seenIds.has(movie.id)) return false;
+        homeFeed.seenIds.add(movie.id);
+        return true;
+    });
+}
+
+function setHomeFeedStatus(message = '', { loading = false } = {}) {
+    if (!homeFeedStatus) return;
+    homeFeedStatus.innerHTML = loading
+        ? `<div class="loader"></div><span>${escapeHTML(message)}</span>`
+        : escapeHTML(message);
+}
+
+function syncHomeFeedControls() {
+    if (!homeFeedFooter) return;
+    homeFeedFooter.classList.toggle('hidden', !homeFeed.active);
+    const needsManualLoad = homeFeed.active && !homeFeed.exhausted && homeFeed.autoPagesLoaded >= HOME_FEED_AUTO_PAGE_LIMIT;
+    homeFeedMoreBtn?.classList.toggle('hidden', !needsManualLoad || homeFeed.loading);
+}
+
+function renderHomeFeed() {
+    displayMovies(homepageMovies, movieGrid, { homeFeed: true });
+    homeFeed.active = true;
+    setHomeFeedStatus('');
+    syncHomeFeedControls();
+    observeHomeFeed();
+}
+
+function deactivateHomeFeed() {
+    homeFeed.active = false;
+    homeFeed.observer?.disconnect();
+    syncHomeFeedControls();
+}
+
+function observeHomeFeed() {
+    if (!homeFeedSentinel || !('IntersectionObserver' in window)) {
+        homeFeedMoreBtn?.classList.remove('hidden');
+        return;
+    }
+    if (!homeFeed.observer) {
+        homeFeed.observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) loadNextHomeFeedPage();
+        }, { rootMargin: '0px 0px 800px 0px' });
+    }
+    homeFeed.observer.disconnect();
+    homeFeed.observer.observe(homeFeedSentinel);
+}
+
+function canLoadHomeFeed({ manual = false } = {}) {
+    if (!homeFeed.active || homeFeed.loading || homeFeed.exhausted) return false;
+    if (activeResultsView !== 'home' || !movieDetails.classList.contains('hidden')) return false;
+    if (movieGrid.classList.contains('hidden')) return false;
+    return manual || homeFeed.autoPagesLoaded < HOME_FEED_AUTO_PAGE_LIMIT;
+}
+
+async function loadNextHomeFeedPage({ manual = false } = {}) {
+    if (!API_KEY || !canLoadHomeFeed({ manual })) return;
+    homeFeed.loading = true;
+    syncHomeFeedControls();
+    setHomeFeedStatus(ui('Yeni filmler yükleniyor...', 'Loading more movies...'), { loading: true });
+
+    const sources = getHomeFeedSources();
+    let added = [];
+    let loaded = false;
+    try {
+        // Try each source at most once per batch until something new shows up.
+        for (let attempt = 0; attempt < sources.length && added.length === 0; attempt++) {
+            const source = sources[homeFeed.sourceCursor % sources.length];
+            homeFeed.sourceCursor++;
+            const page = (homeFeed.pages[source.id] || 0) + 1;
+            if (page > HOME_FEED_MAX_PAGES_PER_SOURCE) continue;
+            homeFeed.pages[source.id] = page;
+            const url = `${BASE_URL}${source.path}?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${page}${source.params}`;
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`TMDb ${response.status}`);
+            const data = await response.json();
+            if (page >= (data.total_pages || 0)) homeFeed.pages[source.id] = HOME_FEED_MAX_PAGES_PER_SOURCE;
+            added = takeUnseenFeedMovies(data.results);
+        }
+
+        if (!homeFeed.active) return;
+        if (added.length === 0) {
+            homeFeed.exhausted = true;
+            setHomeFeedStatus(ui('Şimdilik bu kadar. Keşfet bölümünden daha fazlasını bulabilirsin.', 'That’s all for now. Use Discover to find even more.'));
+            return;
+        }
+        homepageMovies.push(...added);
+        if (!manual) homeFeed.autoPagesLoaded++;
+        else homeFeed.autoPagesLoaded = HOME_FEED_AUTO_PAGE_LIMIT;
+        displayMovies(added, movieGrid, { append: true, homeFeed: true });
+        setHomeFeedStatus(ui(`${added.length} yeni film eklendi.`, `${added.length} more movies added.`));
+        loaded = true;
+    } catch (error) {
+        console.error('Home feed could not be extended:', error);
+        setHomeFeedStatus(ui('Yeni filmler yüklenemedi. Tekrar denemek için aşağı kaydır.', 'More movies could not be loaded. Scroll down to try again.'));
+    } finally {
+        homeFeed.loading = false;
+        syncHomeFeedControls();
+        // Re-observing fires the callback again if the sentinel is still near
+        // the viewport (e.g. on tall screens), so the feed keeps filling up.
+        if (loaded && homeFeed.active) observeHomeFeed();
+    }
+}
+
+homeFeedMoreBtn?.addEventListener('click', () => loadNextHomeFeedPage({ manual: true }));
 
 async function handleSearch() {
     const query = searchInput.value.trim();
@@ -2576,14 +2739,17 @@ function hideHiddenGems() {
     hiddenGemsGrid?.replaceChildren();
 }
 
-function displayMovies(movies, targetGrid = movieGrid) {
-    if (targetGrid === movieGrid) hideHiddenGems();
-    targetGrid.innerHTML = '';
+function displayMovies(movies, targetGrid = movieGrid, { append = false, homeFeed: isHomeFeed = false } = {}) {
+    if (targetGrid === movieGrid && !isHomeFeed) deactivateHomeFeed();
+    if (!append) {
+        if (targetGrid === movieGrid) hideHiddenGems();
+        targetGrid.innerHTML = '';
+    }
 
     movies.forEach((movie, index) => {
         const card = document.createElement('div');
         card.className = 'movie-card';
-        card.style.animationDelay = `${index * 0.05}s`;
+        card.style.animationDelay = `${Math.min(index, 12) * 0.05}s`;
 
         const posterPath = movie.poster_path
             ? `${IMAGE_BASE_URL}${movie.poster_path}`
@@ -2644,12 +2810,13 @@ function displayMovies(movies, targetGrid = movieGrid) {
 }
 
 function displayMoviesWithScores(movies) {
+    deactivateHomeFeed();
     movieGrid.innerHTML = '';
 
     movies.forEach((movie, index) => {
         const card = document.createElement('div');
         card.className = 'movie-card';
-        card.style.animationDelay = `${index * 0.05}s`;
+        card.style.animationDelay = `${Math.min(index, 12) * 0.05}s`;
 
         const posterPath = movie.poster_path
             ? `${IMAGE_BASE_URL}${movie.poster_path}`
