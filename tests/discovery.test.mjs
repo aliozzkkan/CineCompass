@@ -106,10 +106,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=21/);
+    assert.match(indexSource, /app\.js\?v=22/);
     assert.match(indexSource, /style\.css\?v=21/);
     assert.match(appSource, /recommendation-engine\.js\?v=21/);
-    assert.match(serviceWorkerSource, /cinecompass-v21/);
+    assert.match(serviceWorkerSource, /cinecompass-v22/);
 });
 
 test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
@@ -323,4 +323,24 @@ test('hibrit sıralama kullanıcı davranışı ve çeşitlilik katmanını kull
     assert.match(appSource, /rankHybridRecommendations/);
     assert.match(appSource, /fetchBehavioralRecommendationGroups/);
     assert.match(appSource, /diversifyRecommendations/);
+});
+
+test('izleme listesi düğmesi her tıklamada güncel durumu okuyor', () => {
+    assert.match(appSource, /watchlistBtn\.onclick = \(\) => \{[\s\S]*?if \(isInWatchlist\(movie\.id\)\)/);
+    assert.doesNotMatch(appSource, /if \(inList\) \{\s*removeFromWatchlist/);
+});
+
+test('arama önerileri film adını kaçışlı basıyor', () => {
+    assert.match(appSource, /const safeTitle = escapeHTML\(movie\.title\);\s*item\.innerHTML/);
+    assert.doesNotMatch(appSource, /suggestion-title">\$\{movie\.title\}/);
+});
+
+test('film detayı başarısız TMDb yanıtında hata gösteriyor', () => {
+    assert.match(appSource, /if \(!detailsRes\.ok\) throw/);
+});
+
+test('service worker yalnızca başarılı yanıtları ve yalnızca uygulama kabuğunu index.html olarak saklıyor', () => {
+    assert.match(serviceWorkerSource, /function isAppShellRequest/);
+    assert.match(serviceWorkerSource, /if \(response\.ok\) putInCache\(appShell \? '\.\/index\.html' : request, response\)/);
+    assert.match(serviceWorkerSource, /request\.method === 'GET' && response\.ok/);
 });

@@ -2705,11 +2705,12 @@ function displaySuggestions(movies) {
 
         const year = movie.release_date ? movie.release_date.split('-')[0] : '';
 
+        const safeTitle = escapeHTML(movie.title);
         item.innerHTML = `
-            <img src="${posterSrc}" alt="${movie.title}" class="suggestion-poster">
+            <img src="${posterSrc}" alt="${safeTitle}" class="suggestion-poster">
             <div class="suggestion-info">
-                <div class="suggestion-title">${movie.title}</div>
-                <div class="suggestion-year">${year}</div>
+                <div class="suggestion-title">${safeTitle}</div>
+                <div class="suggestion-year">${escapeHTML(year)}</div>
             </div>
         `;
 
@@ -3296,7 +3297,9 @@ async function showMovieDetails(movieId) {
         // Fetch Details
         const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=credits,keywords,reviews,lists`;
         const detailsRes = await fetch(detailsUrl);
+        if (!detailsRes.ok) throw new Error(`TMDb movie details failed: ${detailsRes.status}`);
         const movie = await detailsRes.json();
+        if (!movie?.id) throw new Error('TMDb movie details are empty');
         movieDetails.style.setProperty(
             '--detail-backdrop',
             movie.backdrop_path ? `url("${BACKDROP_BASE_URL}${movie.backdrop_path}")` : 'none'
@@ -3360,26 +3363,25 @@ async function showMovieDetails(movieId) {
         const starRating = document.getElementById('starRating');
         
         if (watchlistBtn) {
-            const inList = isInWatchlist(movie.id);
-            watchlistBtn.innerHTML = `
-                <i class="${inList ? 'ph-fill' : 'ph'} ph-bookmark-simple" aria-hidden="true"></i>
-                <span>${inList ? ui('İzleme Listesinde', 'In Watchlist') : ui('İzleme Listesine Ekle', 'Add to Watchlist')}</span>
-            `;
-            watchlistBtn.className = `action-btn ${inList ? 'in-watchlist' : ''}`;
-            
+            const renderWatchlistButton = () => {
+                const inList = isInWatchlist(movie.id);
+                watchlistBtn.innerHTML = `
+                    <i class="${inList ? 'ph-fill' : 'ph'} ph-bookmark-simple" aria-hidden="true"></i>
+                    <span>${inList ? ui('İzleme Listesinde', 'In Watchlist') : ui('İzleme Listesine Ekle', 'Add to Watchlist')}</span>
+                `;
+                watchlistBtn.className = `action-btn ${inList ? 'in-watchlist' : ''}`;
+            };
+            renderWatchlistButton();
+
             watchlistBtn.onclick = () => {
-                if (inList) {
+                // Read the current state on every click; a value captured when
+                // the details opened goes stale after the first toggle.
+                if (isInWatchlist(movie.id)) {
                     removeFromWatchlist(movie.id);
                 } else {
                     addToWatchlist(movie);
                 }
-                // Refresh button state
-                const newInList = isInWatchlist(movie.id);
-                watchlistBtn.innerHTML = `
-                    <i class="${newInList ? 'ph-fill' : 'ph'} ph-bookmark-simple" aria-hidden="true"></i>
-                    <span>${newInList ? ui('İzleme Listesinde', 'In Watchlist') : ui('İzleme Listesine Ekle', 'Add to Watchlist')}</span>
-                `;
-                watchlistBtn.className = `action-btn ${newInList ? 'in-watchlist' : ''}`;
+                renderWatchlistButton();
             };
         }
 

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'cinecompass-v21';
+const CACHE_NAME = 'cinecompass-v22';
 const urlsToCache = [
     './',
     './index.html',
     './style.css?v=21',
-    './app.js?v=21',
+    './app.js?v=22',
     './appwrite-service.js?v=3',
     './recommendation-engine.js?v=21',
     './manifest.json',
@@ -35,28 +35,47 @@ self.addEventListener('activate', (event) => {
     );
 });
 
+// Only the app shell (/ or /index.html) may be stored as ./index.html: other
+// pages such as /updates/ must not replace it, or the offline home page would
+// show the wrong document.
+function isAppShellRequest(request) {
+    const url = new URL(request.url);
+    if (url.origin !== self.location.origin) return false;
+    const scopePath = new URL('./', self.registration.scope).pathname;
+    return url.pathname === scopePath || url.pathname === `${scopePath}index.html`;
+}
+
+function putInCache(request, response) {
+    const copy = response.clone();
+    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+}
+
 self.addEventListener('fetch', (event) => {
-    if (event.request.mode === 'navigate') {
+    const { request } = event;
+    if (request.mode === 'navigate') {
+        const appShell = isAppShellRequest(request);
         event.respondWith(
-            fetch(event.request)
+            fetch(request)
                 .then((response) => {
-                    const copy = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+                    if (response.ok) putInCache(appShell ? './index.html' : request, response);
                     return response;
                 })
-                .catch(() => caches.match('./index.html'))
+                .catch(async () => (
+                    (await caches.match(request, { ignoreSearch: appShell })) ||
+                    (appShell ? caches.match('./index.html') : undefined) ||
+                    Response.error()
+                ))
         );
         return;
     }
     event.respondWith(
-        fetch(event.request)
+        fetch(request)
             .then((response) => {
-                if (event.request.method === 'GET' && event.request.url.startsWith(self.location.origin)) {
-                    const copy = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+                if (request.method === 'GET' && response.ok && request.url.startsWith(self.location.origin)) {
+                    putInCache(request, response);
                 }
                 return response;
             })
-            .catch(() => caches.match(event.request))
+            .catch(async () => (await caches.match(request)) || Response.error())
     );
 });
