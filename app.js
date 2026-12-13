@@ -146,7 +146,7 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
     'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
     'Bitiş yılı': 'End year', 'Film hakkında ne düşünüyorsun?': 'What do you think about this movie?',
     'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', 'Yeni liste adı': 'New list name', "X'te paylaş": 'Share on X',
-    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close'
+    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close', 'Konum': 'Breadcrumb', 'Menüyü aç': 'Open menu', 'Mobil menü': 'Mobile menu'
 };
 
 function defaultDocumentTitle() {
@@ -380,6 +380,8 @@ const featuredDetailBtn = document.getElementById('featuredDetailBtn');
 const featuredWatchlistBtn = document.getElementById('featuredWatchlistBtn');
 const featuredTrailerBtn = document.getElementById('featuredTrailerBtn');
 const homeLinks = document.querySelectorAll('a[href="#home"]');
+const discoverLinks = document.querySelectorAll('a[href="#discovery"]');
+const detailBreadcrumbTitle = document.getElementById('detailBreadcrumbTitle');
 const primaryNavLinks = document.querySelectorAll('.primary-nav-link');
 let currentFeaturedMovie = null;
 let currentFeaturedTrailerKey = null;
@@ -564,7 +566,12 @@ const userDropdown = document.getElementById('userDropdown');
 const userName = document.getElementById('userName');
 const logoutBtn = document.getElementById('logoutBtn');
 const watchlistLink = document.getElementById('watchlistLink');
-const historyLink = document.getElementById('historyLink');
+const historyMenuBtn = document.getElementById('historyMenuBtn');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const mobileMenuPanel = document.getElementById('mobileMenuPanel');
+const mobileMenuUser = document.getElementById('mobileMenuUser');
+const mobileLoginBtn = document.getElementById('mobileLoginBtn');
+const mobileLogoutBtn = document.getElementById('mobileLogoutBtn');
 const tasteProfileBtn = document.getElementById('tasteProfileBtn');
 const tasteProfileModal = document.getElementById('tasteProfileModal');
 const closeTasteProfileModal = document.getElementById('closeTasteProfileModal');
@@ -629,8 +636,19 @@ async function initUserSystem() {
 
     // Event Listeners
     loginBtn.addEventListener('click', () => {
-        if (currentUser) userDropdown.classList.toggle('hidden');
-        else showModal(loginModal);
+        if (!currentUser) {
+            showModal(loginModal);
+            return;
+        }
+        const willOpen = userDropdown.classList.contains('hidden');
+        userDropdown.classList.toggle('hidden', !willOpen);
+        loginBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || userDropdown.classList.contains('hidden')) return;
+        userDropdown.classList.add('hidden');
+        loginBtn.setAttribute('aria-expanded', 'false');
+        loginBtn.focus();
     });
     closeLoginModal.addEventListener('click', () => hideModal(loginModal));
     closeRegisterModal.addEventListener('click', () => hideModal(registerModal));
@@ -664,7 +682,9 @@ async function initUserSystem() {
 
     // User dropdown toggle
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('.user-menu')) userDropdown.classList.add('hidden');
+        if (e.target.closest('.user-menu')) return;
+        userDropdown.classList.add('hidden');
+        loginBtn.setAttribute('aria-expanded', 'false');
     });
 }
 
@@ -1017,6 +1037,14 @@ async function handleLogout() {
 }
 
 function updateUserUI() {
+    mobileMenuUser?.classList.toggle('hidden', !currentUser);
+    if (mobileMenuUser) mobileMenuUser.textContent = currentUser ? currentUser.name : '';
+    mobileLoginBtn?.classList.toggle('hidden', Boolean(currentUser));
+    mobileLogoutBtn?.classList.toggle('hidden', !currentUser);
+    // On narrow screens only the avatar shows, so the button needs its own name.
+    loginBtn.setAttribute('aria-label', currentUser
+        ? ui(`Hesap menüsü: ${currentUser.name}`, `Account menu: ${currentUser.name}`)
+        : ui('Giriş Yap', 'Sign In'));
     if (currentUser) {
         loginBtn.innerHTML = `<span class="profile-avatar"><i class="ph ph-user"></i></span><span>${escapeHTML(currentUser.name)}</span><i class="ph ph-caret-down"></i>`;
         userName.textContent = currentUser.name;
@@ -2112,6 +2140,7 @@ function updateResultsNavigation(view) {
 function updateViewQuery(view, { replace = false } = {}) {
     const url = new URL(window.location.href);
     url.searchParams.delete('movie');
+    url.hash = ''; // a section anchor such as #discovery no longer applies
     if (view === 'watchlist') url.searchParams.set('view', 'watchlist');
     else url.searchParams.delete('view');
     const method = replace ? 'replaceState' : 'pushState';
@@ -2157,6 +2186,16 @@ homeLinks.forEach(link => {
     });
 });
 
+// On the details page the discovery section is hidden, so "Discover" first
+// leaves the details and then scrolls to it.
+discoverLinks.forEach(link => {
+    link.addEventListener('click', event => {
+        if (!document.body.classList.contains('details-mode')) return;
+        event.preventDefault();
+        returnToResults({ scrollTarget: document.getElementById('discovery') });
+    });
+});
+
 // Watchlist & History Links
 if (watchlistLink) {
     watchlistLink.addEventListener('click', (e) => {
@@ -2166,18 +2205,65 @@ if (watchlistLink) {
     });
 }
 
-if (historyLink) {
-    historyLink.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (!currentUser) {
-            showNotification('Önce giriş yapmalısınız!', 'error');
-            showModal(loginModal);
-            return;
-        }
-        sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Geçmişim', '<span class="highlight">My</span> History');
-        displayMovies(currentUser.history);
-    });
+function showHistoryView() {
+    if (!currentUser) {
+        showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
+        showModal(loginModal);
+        return;
+    }
+    if (document.body.classList.contains('details-mode')) closeMovieDetails();
+    updateResultsNavigation('history');
+    showError(null);
+    sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Geçmişim', '<span class="highlight">My</span> History');
+    sectionTitle.classList.remove('hidden');
+    displayMovies(currentUser.history);
+    if (!currentUser.history.length) {
+        const empty = document.createElement('p');
+        empty.className = 'comments-status';
+        empty.textContent = ui('Henüz detayını açtığın bir film yok.', 'You have not opened any movie details yet.');
+        movieGrid.appendChild(empty);
+    }
+    document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+
+historyMenuBtn?.addEventListener('click', () => {
+    userDropdown.classList.add('hidden');
+    loginBtn.setAttribute('aria-expanded', 'false');
+    showHistoryView();
+});
+
+// --- Mobile menu ---------------------------------------------------------
+function setMobileMenuOpen(open) {
+    if (!mobileMenuPanel || !mobileMenuBtn) return;
+    mobileMenuPanel.classList.toggle('hidden', !open);
+    mobileMenuBtn.setAttribute('aria-expanded', String(open));
+    mobileMenuBtn.setAttribute('aria-label', open ? ui('Menüyü kapat', 'Close menu') : ui('Menüyü aç', 'Open menu'));
+    mobileMenuBtn.querySelector('i')?.classList.replace(open ? 'ph-list' : 'ph-x', open ? 'ph-x' : 'ph-list');
+}
+
+mobileMenuBtn?.addEventListener('click', () => setMobileMenuOpen(mobileMenuPanel.classList.contains('hidden')));
+mobileMenuPanel?.addEventListener('click', event => {
+    const item = event.target.closest('a, button');
+    if (!item) return;
+    // Links (Home, Discover) are handled by their own listeners; every item closes the menu.
+    setMobileMenuOpen(false);
+    const action = item.dataset.menuAction;
+    if (action === 'lists') openCustomLists();
+    else if (action === 'taste') openTasteProfile();
+    else if (action === 'history') showHistoryView();
+});
+mobileLoginBtn?.addEventListener('click', () => showModal(loginModal));
+mobileLogoutBtn?.addEventListener('click', () => handleLogout());
+document.addEventListener('click', event => {
+    if (!mobileMenuPanel || mobileMenuPanel.classList.contains('hidden')) return;
+    if (event.target.closest('#mobileMenu')) return;
+    setMobileMenuOpen(false);
+});
+document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !mobileMenuPanel || mobileMenuPanel.classList.contains('hidden')) return;
+    setMobileMenuOpen(false);
+    mobileMenuBtn.focus();
+});
 
 let debounceTimer;
 searchInput.addEventListener('input', (e) => {
@@ -3426,16 +3512,19 @@ function removeMovieFromUrl() {
 
 // Leaves the details and shows the results that were there before, without
 // fetching them again.
-function returnToResults() {
+// scrollTarget: an element to show instead of the previous scroll position.
+function returnToResults({ scrollTarget = null } = {}) {
     closeMovieDetails();
     if (activeResultsView === 'watchlist' && currentUser) {
         // The watchlist may have changed on the details page.
         showWatchlistView({ updateHistory: false, scroll: false });
     } else if (!movieGrid.children.length) {
         fetchPopularMovies();
-        return;
     }
-    requestAnimationFrame(() => window.scrollTo({ top: resultsScrollY, behavior: 'instant' }));
+    requestAnimationFrame(() => {
+        if (scrollTarget) scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else window.scrollTo({ top: resultsScrollY, behavior: 'instant' });
+    });
 }
 
 // Each details request gets an id; a response that arrives after a newer
@@ -3487,6 +3576,7 @@ async function showMovieDetails(movieId, { updateHistory = true } = {}) {
         // Populate UI
         document.title = `${movie.title} — CineCompass`;
         detailTitle.textContent = movie.title;
+        if (detailBreadcrumbTitle) detailBreadcrumbTitle.textContent = movie.title;
         detailDate.textContent = movie.release_date ? movie.release_date.split('-')[0] : '';
         detailRating.textContent = `TMDb ${movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A'}`;
         detailRuntime.textContent = movie.runtime ? ui(`${movie.runtime} dk`, `${movie.runtime} min`) : '';

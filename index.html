@@ -16,7 +16,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
     <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
-    <link rel="stylesheet" href="style.css?v=21">
+    <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
     <section class="cinema-hero" id="home">
@@ -42,11 +42,27 @@
                         </div>
                     </div>
                     <a href="#results" id="watchlistLink" class="icon-button" aria-label="İzleme listem"><i class="ph ph-bookmark-simple"></i></a>
-                    <a href="#results" id="historyLink" class="visually-hidden">Geçmişim</a>
                     <button id="languageToggleBtn" class="language-toggle" type="button" aria-label="Dili değiştir"><span id="languageLabel">TR</span><i class="ph ph-globe-hemisphere-west"></i></button>
                     <div class="user-menu" id="userMenu">
-                        <button id="loginBtn" class="profile-button" type="button"><span class="profile-avatar"><i class="ph ph-user"></i></span><span>Giriş</span><i class="ph ph-caret-down"></i></button>
-                        <div id="userDropdown" class="user-dropdown hidden"><span id="userName" class="user-name"></span><button id="logoutBtn" class="logout-btn">Çıkış Yap</button></div>
+                        <button id="loginBtn" class="profile-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="userDropdown"><span class="profile-avatar"><i class="ph ph-user"></i></span><span>Giriş</span><i class="ph ph-caret-down"></i></button>
+                        <div id="userDropdown" class="user-dropdown hidden"><span id="userName" class="user-name"></span><button id="historyMenuBtn" class="user-dropdown-link" type="button"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>Geçmişim</span></button><button id="logoutBtn" class="logout-btn" type="button">Çıkış Yap</button></div>
+                    </div>
+                    <div class="mobile-menu" id="mobileMenu">
+                        <button id="mobileMenuBtn" class="icon-button mobile-menu-btn" type="button" aria-label="Menüyü aç" aria-expanded="false" aria-controls="mobileMenuPanel"><i class="ph ph-list" aria-hidden="true"></i></button>
+                        <div id="mobileMenuPanel" class="mobile-menu-panel hidden">
+                            <nav class="mobile-menu-nav" aria-label="Mobil menü">
+                                <a href="#home" class="mobile-menu-link"><i class="ph ph-house" aria-hidden="true"></i><span>Ana Sayfa</span></a>
+                                <a href="#discovery" class="mobile-menu-link"><i class="ph ph-compass" aria-hidden="true"></i><span>Keşfet</span></a>
+                                <button type="button" class="mobile-menu-link" data-menu-action="lists"><i class="ph ph-list-bullets" aria-hidden="true"></i><span>Listelerim</span></button>
+                                <button type="button" class="mobile-menu-link" data-menu-action="taste"><i class="ph ph-sparkle" aria-hidden="true"></i><span>Zevk Profilim</span></button>
+                                <button type="button" class="mobile-menu-link" data-menu-action="history"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i><span>Geçmişim</span></button>
+                            </nav>
+                            <div class="mobile-menu-account">
+                                <span id="mobileMenuUser" class="mobile-menu-user hidden"></span>
+                                <button id="mobileLoginBtn" class="mobile-menu-login" type="button"><i class="ph ph-user" aria-hidden="true"></i><span>Giriş Yap</span></button>
+                                <button id="mobileLogoutBtn" class="logout-btn hidden" type="button">Çıkış Yap</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </nav>
@@ -128,7 +144,14 @@
         </section>
         <section id="movie-details" class="hidden details-view">
             <div class="container">
-                <button id="backBtn" class="back-btn" type="button"><i class="ph ph-arrow-left"></i> Geri Dön</button>
+                <div class="details-topbar">
+                    <button id="backBtn" class="back-btn" type="button"><i class="ph ph-arrow-left"></i> Geri Dön</button>
+                    <nav class="details-breadcrumb" aria-label="Konum">
+                        <a href="#home" class="details-breadcrumb-home"><i class="ph ph-house" aria-hidden="true"></i><span>Ana Sayfa</span></a>
+                        <i class="ph ph-caret-right details-breadcrumb-separator" aria-hidden="true"></i>
+                        <span id="detailBreadcrumbTitle" class="details-breadcrumb-current" aria-current="page"></span>
+                    </nav>
+                </div>
                 <div class="details-content">
                     <div class="details-poster"><img id="detailPoster" src="" alt=""></div>
                     <div class="details-info">
@@ -166,6 +189,6 @@
     <div id="customListsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="customListsTitle"><div class="modal-content custom-lists-modal-content"><button class="modal-close" id="closeCustomListsModal" type="button">&times;</button><span class="taste-profile-kicker">Kişisel koleksiyonların</span><h2 id="customListsTitle">Özel Listelerim</h2><form id="createListForm" class="create-list-form"><input id="newListName" type="text" maxlength="60" placeholder="Yeni liste adı" required><button class="btn-primary" type="submit">Liste Oluştur</button></form><p id="customListsHint" class="custom-lists-hint"></p><div id="customListsGrid" class="custom-lists-grid"></div></div></div>
     <div id="personModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="personName"><div class="modal-content person-modal-content"><button id="closePersonModal" class="modal-close" type="button" aria-label="Kapat">&times;</button><div id="personModalLoading" class="person-modal-loading"><div class="loader"></div><span>Oyuncu bilgileri yükleniyor...</span></div><div id="personModalBody" class="hidden"><div class="person-profile"><div id="personPortrait" class="person-portrait"></div><div class="person-profile-copy"><span class="taste-profile-kicker">TMDb PROFİLİ</span><h2 id="personName"></h2><div id="personMeta" class="person-meta"></div><p id="personBiography" class="person-biography"></p><a id="personTmdbLink" class="source-link tmdb" target="_blank" rel="noopener"></a></div></div><div class="person-filmography"><div class="related-movies-heading"><h3 id="personMoviesTitle" class="section-heading"></h3><span>TMDb</span></div><div id="personMoviesGrid" class="movie-grid person-movies-grid"></div></div></div></div></div>
     <footer><div class="container"><p>CineCompass — TMDb verileriyle desteklenmektedir.</p></div></footer>
-    <script src="config.local.js"></script><script src="ratings.local.js"></script><script src="appwrite.local.js"></script><script src="https://cdn.jsdelivr.net/npm/appwrite@26.2.0"></script><script type="module" src="app.js?v=24"></script>
+    <script src="config.local.js"></script><script src="ratings.local.js"></script><script src="appwrite.local.js"></script><script src="https://cdn.jsdelivr.net/npm/appwrite@26.2.0"></script><script type="module" src="app.js?v=27"></script>
 </body>
 </html>

@@ -107,10 +107,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=24/);
-    assert.match(indexSource, /style\.css\?v=21/);
+    assert.match(indexSource, /app\.js\?v=27/);
+    assert.match(indexSource, /style\.css\?v=24/);
     assert.match(appSource, /recommendation-engine\.js\?v=21/);
-    assert.match(serviceWorkerSource, /cinecompass-v24/);
+    assert.match(serviceWorkerSource, /cinecompass-v27/);
 });
 
 test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
@@ -397,4 +397,49 @@ test('kişisel öneriler tek tema hatasında çökmüyor ve ana liste saklı cev
 
 test('ana sayfa akışı Appwrite oturum kontrolünü beklemeden başlıyor', () => {
     assert.match(appSource, /fetchPopularMovies\(\);\s*\}\s*await initUserSystem\(\);/);
+});
+
+test('kullanıcı menüsü kendi düğmesinin altında açılıyor ve hero bölümünde kırpılmıyor', () => {
+    assert.match(styleSource, /\.user-menu \{ position: relative; \}/);
+    assert.match(styleSource, /\.user-dropdown \{ position: absolute; z-index: \d+;/);
+    assert.match(indexSource, /id="loginBtn"[^>]*aria-expanded="false"/);
+    assert.match(appSource, /loginBtn\.setAttribute\('aria-expanded', String\(willOpen\)\)/);
+});
+
+test('detay sayfasında site başlığı yapışkan çubuk olarak kalıyor ve ana sayfaya dönüş yolu var', () => {
+    // The header lives inside .cinema-hero, so the hero must not be hidden on details.
+    assert.doesNotMatch(styleSource, /body\.details-mode \.cinema-hero,\s*body\.details-mode \.discovery-shell/);
+    assert.match(styleSource, /body\.details-mode \.cinema-hero \{ position: sticky; top: 0;/);
+    assert.match(styleSource, /body\.details-mode \.hero-feature \{ display: none; \}/);
+    assert.match(indexSource, /<nav class="details-breadcrumb"[\s\S]*?href="#home" class="details-breadcrumb-home"/);
+    assert.match(indexSource, /id="detailBreadcrumbTitle"/);
+    assert.match(appSource, /detailBreadcrumbTitle\.textContent = movie\.title/);
+    assert.match(appSource, /returnToResults\(\{ scrollTarget: document\.getElementById\('discovery'\) \}\)/);
+});
+
+test('dar ekranlarda menü, giriş ve Geçmişim mobil menüden erişilebiliyor', () => {
+    assert.match(indexSource, /id="mobileMenuBtn"[^>]*aria-expanded="false"/);
+    for (const action of ['lists', 'taste', 'history']) assert.match(indexSource, new RegExp(`data-menu-action="${action}"`));
+    assert.match(indexSource, /class="mobile-menu-link"><i class="ph ph-house"/);
+    assert.match(indexSource, /id="mobileLoginBtn"/);
+    assert.match(indexSource, /id="mobileLogoutBtn"/);
+    // The menu appears exactly where the main navigation is hidden.
+    assert.match(styleSource, /\.primary-nav \{ display: none; \}\.mobile-menu \{ display: block; \}/);
+    assert.match(appSource, /mobileLoginBtn\?\.classList\.toggle\('hidden', Boolean\(currentUser\)\)/);
+});
+
+test('Geçmişim kullanıcı menüsünden açılıyor ve gizli bağlantı kaldırıldı', () => {
+    assert.doesNotMatch(indexSource, /id="historyLink"/);
+    assert.match(indexSource, /id="historyMenuBtn"/);
+    assert.match(appSource, /function showHistoryView\(\)/);
+});
+
+test('dokunmatik ekranlarda görünmez kart bağlantıları kaldırılıyor', () => {
+    assert.match(styleSource, /@media \(hover: none\) \{\s*\.quick-source-links \{ display: none; \}/);
+    assert.match(styleSource, /@keyframes slideIn/);
+    assert.match(styleSource, /@keyframes slideOut/);
+});
+
+test('yalnızca avatar görünen dar ekranlarda hesap düğmesinin erişilebilir bir adı var', () => {
+    assert.match(appSource, /loginBtn\.setAttribute\('aria-label', currentUser/);
 });
