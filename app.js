@@ -19,6 +19,13 @@ import {
     saveUserState,
     sendEmailVerification
 } from './appwrite-service.js?v=3';
+import {
+    compactCustomLists,
+    compactMovie,
+    compactMovieList,
+    compactRatings,
+    storedTime
+} from './user-state.js?v=1';
 
 // API Configuration
 const API_KEY = (window.CINECOMPASS_CONFIG || window.FILM_ONERI_CONFIG)?.tmdbApiKey?.trim() || '';
@@ -109,9 +116,13 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
     "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close'
 };
 
+function defaultDocumentTitle() {
+    return ui('CineCompass — Detaylı Film Keşfi', 'CineCompass — Advanced Movie Discovery');
+}
+
 function applyStaticTranslations() {
     document.documentElement.lang = currentLanguage;
-    document.title = ui('CineCompass — Detaylı Film Keşfi', 'CineCompass — Advanced Movie Discovery');
+    document.title = defaultDocumentTitle();
     document.querySelector('meta[name="description"]')?.setAttribute('content', ui(
         'Türleri ve alt türleri birleştirerek tam aradığın filmi keşfet.',
         'Combine genres and subgenres to discover exactly the movie you want.'
@@ -684,6 +695,16 @@ async function handleResendVerification() {
     }
 }
 
+// Applies saved data (local cache or Appwrite) to a user in compact form.
+function applyStoredUserData(user, data) {
+    user.watchlist = compactMovieList(data.watchlist);
+    user.ratings = compactRatings(data.ratings);
+    user.history = compactMovieList(data.history, ['viewedAt']).slice(0, 100);
+    user.tasteProfile = Array.isArray(data.tasteProfile) ? data.tasteProfile.filter(isValidTastePreference) : [];
+    user.customLists = compactCustomLists(data.customLists);
+    user.updatedAt = data.updatedAt || null;
+}
+
 function getUserDataKey(userId) {
     return `${USER_DATA_PREFIX}${userId}`;
 }
@@ -735,24 +756,13 @@ function createUserState(accountUser) {
     const userState = {
         id: accountUser.$id,
         name: accountUser.name || accountUser.email?.split('@')[0] || ui('Kullanıcı', 'User'),
-        email: accountUser.email,
-        watchlist: Array.isArray(localData.watchlist) ? localData.watchlist : [],
-        ratings: localData.ratings && typeof localData.ratings === 'object' ? localData.ratings : {},
-        history: Array.isArray(localData.history) ? localData.history : [],
-        tasteProfile: Array.isArray(localData.tasteProfile) ? localData.tasteProfile.filter(isValidTastePreference) : loadTasteProfile(),
-        customLists: Array.isArray(localData.customLists) ? localData.customLists : loadLegacyCustomLists(accountUser.$id),
-        updatedAt: localData.updatedAt || null
+        email: accountUser.email
     };
-    if (migratedLegacyData) {
-        localStorage.setItem(getUserDataKey(accountUser.$id), JSON.stringify({
-            watchlist: userState.watchlist,
-            ratings: userState.ratings,
-            history: userState.history,
-            tasteProfile: userState.tasteProfile,
-            customLists: userState.customLists,
-            updatedAt: userState.updatedAt
-        }));
-    }
+    applyStoredUserData(userState, {
+        ...localData,
+        customLists: Array.isArray(localData.customLists) ? localData.customLists : loadLegacyCustomLists(accountUser.$id)
+    });
+    if (migratedLegacyData) cacheUserState(userState);
     return userState;
 }
 
@@ -768,12 +778,12 @@ function loadLegacyCustomLists(userId) {
 function serializeUserState(user = currentUser) {
     if (!user) return null;
     return {
-        schemaVersion: 1,
-        watchlist: user.watchlist || [],
-        ratings: user.ratings || {},
-        history: user.history || [],
+        schemaVersion: 2,
+        watchlist: compactMovieList(user.watchlist),
+        ratings: compactRatings(user.ratings),
+        history: compactMovieList(user.history, ['viewedAt']).slice(0, 100),
         tasteProfile: user.tasteProfile || [],
-        customLists: user.customLists || [],
+        customLists: compactCustomLists(user.customLists),
         updatedAt: user.updatedAt || new Date().toISOString()
     };
 }
@@ -784,37 +794,44 @@ function cacheUserState(user = currentUser) {
 }
 
 async function hydrateUserState(accountUser) {
+    const guestTasteProfile = loadTasteProfile();
     const localUser = createUserState(accountUser);
-    if (!isAppwriteDatabaseConfigured()) {
-        tasteProfile = localUser.tasteProfile;
-        draftTasteProfile = new Set(tasteProfile);
-        return localUser;
-    }
-    try {
-        const remote = await loadUserState(accountUser.$id);
-        if (remote) {
-            localUser.watchlist = Array.isArray(remote.watchlist) ? remote.watchlist : [];
-            localUser.ratings = remote.ratings && typeof remote.ratings === 'object' ? remote.ratings : {};
-            localUser.history = Array.isArray(remote.history) ? remote.history : [];
-            localUser.tasteProfile = Array.isArray(remote.tasteProfile) ? remote.tasteProfile.filter(isValidTastePreference) : [];
-            localUser.customLists = Array.isArray(remote.customLists) ? remote.customLists : [];
-            localUser.updatedAt = remote.updatedAt || null;
-        } else {
-            localUser.updatedAt = new Date().toISOString();
-            await saveUserState(localUser.id, serializeUserState(localUser));
+    let needsUpload = false;
+
+    if (isAppwriteDatabaseConfigured()) {
+        try {
+            const remote = await loadUserState(accountUser.$id);
+            // The newer copy wins: a change made while the sync failed (offline,
+            // tab closed) stays in the local cache with a later updatedAt and
+            // must not be overwritten by the older copy on the server.
+            if (remote && storedTime(remote.updatedAt) >= storedTime(localUser.updatedAt)) {
+                applyStoredUserData(localUser, remote);
+            } else {
+                needsUpload = true;
+            }
+        } catch (error) {
+            console.warn('Appwrite user state could not be loaded; local cache is being used:', error);
         }
-        cacheUserState(localUser);
-    } catch (error) {
-        console.warn('Appwrite user state could not be loaded; local cache is being used:', error);
     }
+
+    // A taste profile chosen before signing in is kept when the account has none.
+    if (!localUser.tasteProfile.length && guestTasteProfile.length) {
+        localUser.tasteProfile = guestTasteProfile;
+        needsUpload = true;
+    }
+    if (needsUpload || !localUser.updatedAt) localUser.updatedAt = new Date().toISOString();
+    cacheUserState(localUser);
+    if (needsUpload) await syncCurrentUserNow(localUser);
+
     tasteProfile = localUser.tasteProfile;
     draftTasteProfile = new Set(tasteProfile);
     localStorage.removeItem(TASTE_PROFILE_KEY);
     return localUser;
 }
 
+// Returns true once the state is on the server.
 async function syncCurrentUserNow(user = currentUser) {
-    if (!user || !isAppwriteDatabaseConfigured()) return;
+    if (!user || !isAppwriteDatabaseConfigured()) return false;
     const userId = user.id;
     const state = serializeUserState(user);
     userStateSyncPromise = userStateSyncPromise
@@ -822,8 +839,10 @@ async function syncCurrentUserNow(user = currentUser) {
         .then(() => saveUserState(userId, state));
     try {
         await userStateSyncPromise;
+        return true;
     } catch (error) {
         console.warn('Appwrite user state sync failed; changes remain in the local cache:', error);
+        return false;
     }
 }
 
@@ -832,8 +851,25 @@ function persistCurrentUserData() {
     currentUser.updatedAt = new Date().toISOString();
     cacheUserState();
     clearTimeout(userStateSyncTimer);
-    userStateSyncTimer = setTimeout(() => syncCurrentUserNow(), USER_STATE_SYNC_DELAY);
+    userStateSyncTimer = setTimeout(() => {
+        userStateSyncTimer = null;
+        syncCurrentUserNow();
+    }, USER_STATE_SYNC_DELAY);
 }
+
+// Sends a pending change right away when the tab is hidden or closed, so it
+// is not lost in the sync delay.
+function flushPendingUserStateSync() {
+    if (!userStateSyncTimer) return;
+    clearTimeout(userStateSyncTimer);
+    userStateSyncTimer = null;
+    syncCurrentUserNow();
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingUserStateSync();
+});
+window.addEventListener('pagehide', flushPendingUserStateSync);
 
 function showModal(modal) {
     modal.classList.remove('hidden');
@@ -920,8 +956,20 @@ async function handleRegister(e) {
 async function handleLogout() {
     try {
         clearTimeout(userStateSyncTimer);
-        await syncCurrentUserNow();
+        userStateSyncTimer = null;
+        const signedOutUserId = currentUser?.id;
+        const synced = await syncCurrentUserNow();
+        if (isAppwriteDatabaseConfigured() && !synced) {
+            showNotification(ui(
+                'Son değişikliklerin kaydedilemedi. Bağlantını kontrol edip tekrar çıkış yap.',
+                'Your latest changes could not be saved. Check your connection and sign out again.'
+            ), 'error');
+            return;
+        }
         await logoutAccount();
+        // The server has the data, so this device keeps no copy of the
+        // signed-out user's watchlist, ratings and history.
+        if (synced && signedOutUserId) localStorage.removeItem(getUserDataKey(signedOutUserId));
         currentUser = null;
         tasteProfile = loadTasteProfile();
         draftTasteProfile = new Set(tasteProfile);
@@ -1008,7 +1056,7 @@ function addToWatchlist(movie) {
     
     if (currentUser) {
         if (!currentUser.watchlist.find(m => m.id === movie.id)) {
-            currentUser.watchlist.push(movie);
+            currentUser.watchlist.push(compactMovie(movie));
             persistCurrentUserData();
             showNotification(ui('İzleme listesine eklendi!', 'Added to your watchlist!'));
             return true;
@@ -1039,7 +1087,7 @@ function rateMovie(movie, rating) {
         return false;
     }
     
-    currentUser.ratings[movie.id] = { movie, rating, date: new Date().toISOString() };
+    currentUser.ratings[movie.id] = { movie: compactMovie(movie), rating, date: new Date().toISOString() };
     persistCurrentUserData();
     showNotification(ui(`${rating} yıldız verdiniz!`, `You rated it ${rating} stars!`));
     return true;
@@ -1054,7 +1102,7 @@ function getMovieRating(movieId) {
 function addToHistory(movie) {
     if (!currentUser) return;
     currentUser.history = currentUser.history.filter(m => m.id !== movie.id);
-    currentUser.history.unshift({ ...movie, viewedAt: new Date().toISOString() });
+    currentUser.history.unshift({ ...compactMovie(movie), viewedAt: new Date().toISOString() });
     currentUser.history = currentUser.history.slice(0, 100);
     persistCurrentUserData();
 }
@@ -1882,28 +1930,31 @@ const shareWhatsApp = document.getElementById('shareWhatsApp');
 const copyLink = document.getElementById('copyLink');
 
 function initShareButtons(movie) {
+    const movieUrl = buildMovieUrl(movie.id);
+    const shareText = ui(`${movie.title} filmine bakmalısın! CineCompass'ta keşfettim.`, `You should watch ${movie.title}! I discovered it on CineCompass.`);
     if (shareTwitter) {
         shareTwitter.onclick = () => {
-            const text = ui(`${movie.title} filmine bakmalısın! CineCompass'ta keşfettim.`, `You should watch ${movie.title}! I discovered it on CineCompass.`);
-            const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
-            window.open(url, '_blank');
+            const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(movieUrl)}`;
+            window.open(url, '_blank', 'noopener');
         };
     }
-    
+
     if (shareWhatsApp) {
         shareWhatsApp.onclick = () => {
-            const text = ui(`${movie.title} filmine bakmalısın! CineCompass'ta keşfettim.`, `You should watch ${movie.title}! I discovered it on CineCompass.`);
-            const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-            window.open(url, '_blank');
+            const url = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${movieUrl}`)}`;
+            window.open(url, '_blank', 'noopener');
         };
     }
-    
+
     if (copyLink) {
-        copyLink.onclick = () => {
-            const url = window.location.href;
-            navigator.clipboard.writeText(url).then(() => {
+        copyLink.onclick = async () => {
+            try {
+                await navigator.clipboard.writeText(movieUrl);
                 showNotification(ui('Link kopyalandı!', 'Link copied!'));
-            });
+            } catch (error) {
+                console.warn('Link could not be copied:', error);
+                showNotification(ui('Link kopyalanamadı.', 'The link could not be copied.'), 'error');
+            }
         };
     }
 }
@@ -2011,6 +2062,7 @@ function updateResultsNavigation(view) {
 
 function updateViewQuery(view, { replace = false } = {}) {
     const url = new URL(window.location.href);
+    url.searchParams.delete('movie');
     if (view === 'watchlist') url.searchParams.set('view', 'watchlist');
     else url.searchParams.delete('view');
     const method = replace ? 'replaceState' : 'pushState';
@@ -2100,12 +2152,11 @@ document.addEventListener('click', (e) => {
     }
 });
 backBtn.addEventListener('click', () => {
-    closeMovieDetails();
-    if (activeResultsView === 'watchlist') {
-        showWatchlistView({ updateHistory: false, scroll: false });
-    } else if (!searchInput.value.trim()) {
-        fetchPopularMovies();
-    }
+    // Opened inside the app: step back in history so the URL and the back
+    // button stay in sync (popstate restores the results). Opened from a
+    // shared link: there is nothing to go back to, so show the results here.
+    if (window.history.state?.cinecompassDetail) window.history.back();
+    else returnToResults();
 });
 
 // Initialization
@@ -2113,7 +2164,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Initialize user system
     await initUserSystem();
 
-    if (new URLSearchParams(window.location.search).get('view') === 'watchlist') {
+    const sharedMovieId = getMovieIdFromUrl();
+    if (sharedMovieId) {
+        showMovieDetails(sharedMovieId, { updateHistory: false });
+    } else if (new URLSearchParams(window.location.search).get('view') === 'watchlist') {
         const opened = showWatchlistView({ updateHistory: false, scroll: false });
         if (!opened) {
             updateViewQuery('home', { replace: true });
@@ -2126,6 +2180,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 window.addEventListener('popstate', () => {
+    const movieId = getMovieIdFromUrl();
+    if (movieId) {
+        showMovieDetails(movieId, { updateHistory: false });
+        return;
+    }
+    if (document.body.classList.contains('details-mode')) {
+        returnToResults();
+        return;
+    }
     const view = new URLSearchParams(window.location.search).get('view');
     if (view === 'watchlist') showWatchlistView({ updateHistory: false });
     else showHomeView({ updateHistory: false });
@@ -2394,7 +2457,6 @@ async function searchAndRecommend(query) {
 
     showLoading(true);
     showError(null);
-    movieGrid.innerHTML = '';
     searchSuggestions.classList.add('hidden');
 
     try {
@@ -3284,7 +3346,60 @@ function renderPublicLists(listsData) {
     publicListsSection.classList.remove('hidden');
 }
 
-async function showMovieDetails(movieId) {
+// --- Movie URLs: ?movie=<id> opens that movie, so links can be shared and the
+// browser back button returns to the results that were on screen.
+function getMovieIdFromUrl() {
+    const id = Number(new URLSearchParams(window.location.search).get('movie'));
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function buildMovieUrl(movieId) {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('movie', String(movieId));
+    return url.toString();
+}
+
+function pushMovieUrl(movieId) {
+    if (getMovieIdFromUrl() === Number(movieId)) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('movie', String(movieId));
+    url.hash = '';
+    window.history.pushState({ view: activeResultsView, cinecompassDetail: true }, '', `${url.pathname}${url.search}`);
+}
+
+function removeMovieFromUrl() {
+    if (!getMovieIdFromUrl()) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('movie');
+    window.history.replaceState({ view: activeResultsView }, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+// Leaves the details and shows the results that were there before, without
+// fetching them again.
+function returnToResults() {
+    closeMovieDetails();
+    if (activeResultsView === 'watchlist' && currentUser) {
+        // The watchlist may have changed on the details page.
+        showWatchlistView({ updateHistory: false, scroll: false });
+    } else if (!movieGrid.children.length) {
+        fetchPopularMovies();
+        return;
+    }
+    requestAnimationFrame(() => window.scrollTo({ top: resultsScrollY, behavior: 'instant' }));
+}
+
+// Each details request gets an id; a response that arrives after a newer
+// request (or after the details were closed) is dropped instead of drawn.
+let detailsRequestId = 0;
+let resultsScrollY = 0;
+
+async function showMovieDetails(movieId, { updateHistory = true } = {}) {
+    const requestId = ++detailsRequestId;
+    const isCurrentRequest = () => requestId === detailsRequestId;
+    if (!document.body.classList.contains('details-mode')) resultsScrollY = window.scrollY;
+    if (updateHistory) pushMovieUrl(movieId);
     document.body.classList.add('details-mode');
     window.scrollTo({ top: 0, behavior: 'instant' });
     showLoading(true);
@@ -3292,6 +3407,7 @@ async function showMovieDetails(movieId) {
     sectionTitle.classList.add('hidden');
     movieDetails.classList.add('hidden'); // Hide until loaded
     hideDetailHiddenGems();
+    similarGrid.replaceChildren();
 
     try {
         // Fetch Details
@@ -3299,6 +3415,7 @@ async function showMovieDetails(movieId) {
         const detailsRes = await fetch(detailsUrl);
         if (!detailsRes.ok) throw new Error(`TMDb movie details failed: ${detailsRes.status}`);
         const movie = await detailsRes.json();
+        if (!isCurrentRequest()) return;
         if (!movie?.id) throw new Error('TMDb movie details are empty');
         movieDetails.style.setProperty(
             '--detail-backdrop',
@@ -3325,8 +3442,10 @@ async function showMovieDetails(movieId) {
                     .catch(() => null)
                 : Promise.resolve(null)
         ]);
+        if (!isCurrentRequest()) return;
 
         // Populate UI
+        document.title = `${movie.title} — CineCompass`;
         detailTitle.textContent = movie.title;
         detailDate.textContent = movie.release_date ? movie.release_date.split('-')[0] : '';
         detailRating.textContent = `TMDb ${movie.vote_average ? movie.vote_average.toFixed(1) : 'N/A'}`;
@@ -3493,31 +3612,36 @@ async function showMovieDetails(movieId) {
             };
         }
 
+        // Show the details now; similar movies and hidden gems fill in below.
+        loading.classList.add('hidden');
+        movieDetails.classList.remove('hidden');
+
         const relatedCandidates = await fetchRelatedMovieCandidates(movie);
+        if (!isCurrentRequest()) return;
         const signals = buildUserSignals(currentUser);
         const similarMovies = rankHybridRecommendations(relatedCandidates, { signals }, 20);
+        displaySimilarMovies(similarMovies);
         const detailHiddenGemCandidates = rankHiddenGemRecommendations(
             relatedCandidates,
             {
                 signals,
-                excludedIds: new Set([movieId, ...similarMovies.map(relatedMovie => relatedMovie.id)])
+                excludedIds: new Set([movie.id, ...similarMovies.map(relatedMovie => relatedMovie.id)])
             },
             24
         );
         const detailHiddenGems = await refineStrictHiddenGems(detailHiddenGemCandidates, 10);
-        displaySimilarMovies(similarMovies);
+        if (!isCurrentRequest()) return;
         displayDetailHiddenGems(detailHiddenGems);
-
-        // Show Details View
-        loading.classList.add('hidden');
-        movieDetails.classList.remove('hidden');
-
     } catch (err) {
+        if (!isCurrentRequest()) return;
         console.error(err);
-        showError(ui('Film detayları yüklenirken bir hata oluştu.', 'An error occurred while loading movie details.'));
-        closeMovieDetails(); // Fallback to grid
+        const detailsWereVisible = !movieDetails.classList.contains('hidden');
+        if (detailsWereVisible) return; // only an optional section failed
+        closeMovieDetails();
+        showNotification(ui('Film detayları yüklenirken bir hata oluştu.', 'An error occurred while loading movie details.'), 'error');
+        if (!movieGrid.children.length) fetchPopularMovies();
     } finally {
-        showLoading(false);
+        if (isCurrentRequest()) showLoading(false);
     }
 }
 
@@ -3540,7 +3664,7 @@ function addToList(listId, movie) {
     if (!currentUser) return;
     const list = currentUser.customLists.find(l => String(l.id) === String(listId));
     if (list && !list.movies.find(m => m.id === movie.id)) {
-        list.movies.push(movie);
+        list.movies.push(compactMovie(movie));
         persistCurrentUserData();
         showNotification(ui('Listeye eklendi!', 'Added to list!'));
     }
@@ -3608,6 +3732,10 @@ function renderCustomLists() {
 }
 
 function closeMovieDetails() {
+    detailsRequestId++;
+    removeMovieFromUrl();
+    document.title = defaultDocumentTitle();
+    loading.classList.add('hidden');
     document.body.classList.remove('details-mode');
     movieDetails.style.removeProperty('--detail-backdrop');
     movieDetails.classList.add('hidden');
@@ -3627,6 +3755,7 @@ function closeMovieDetails() {
     hideDetailHiddenGems();
     sectionTitle.classList.remove('hidden');
     movieGrid.classList.remove('hidden');
+    restoreHiddenGemsVisibility();
 }
 
 function createRelatedMovieCard(movie, onSelect = null) {
@@ -3793,14 +3922,23 @@ function showLoading(isLoading) {
     if (isLoading) {
         loading.classList.remove('hidden');
         movieGrid.classList.add('hidden');
-        hideHiddenGems();
+        hiddenGemsSection?.classList.add('hidden');
     } else {
         loading.classList.add('hidden');
         // Only show grid if we're NOT in details mode
-        if (movieDetails.classList.contains('hidden') && errorDiv.classList.contains('hidden')) {
+        if (!document.body.classList.contains('details-mode') && errorDiv.classList.contains('hidden')) {
             movieGrid.classList.remove('hidden');
+            restoreHiddenGemsVisibility();
         }
     }
+}
+
+// Hidden gems stay in the DOM while details are open, so going back shows the
+// same results; only their visibility follows the results grid.
+function restoreHiddenGemsVisibility() {
+    if (!hiddenGemsSection || !hiddenGemsGrid) return;
+    const resultsVisible = !document.body.classList.contains('details-mode') && !movieGrid.classList.contains('hidden');
+    hiddenGemsSection.classList.toggle('hidden', !(resultsVisible && hiddenGemsGrid.children.length));
 }
 
 function showError(message) {

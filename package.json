@@ -17,7 +17,7 @@
   "keywords": ["movies", "recommendations", "tmdb", "pwa", "appwrite", "vanilla-js"],
   "scripts": {
     "build": "node scripts/build-production.mjs",
-    "test": "node --test tests/discovery.test.mjs tests/recommendation-engine.test.mjs",
+    "test": "node --test tests/discovery.test.mjs tests/recommendation-engine.test.mjs tests/user-state.test.mjs",
     "test:integration": "node --test tests/tmdb.integration.test.mjs tests/ratings.integration.test.mjs",
     "test:all": "node --test tests/*.test.mjs"
   }

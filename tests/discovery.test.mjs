@@ -106,10 +106,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=22/);
+    assert.match(indexSource, /app\.js\?v=23/);
     assert.match(indexSource, /style\.css\?v=21/);
     assert.match(appSource, /recommendation-engine\.js\?v=21/);
-    assert.match(serviceWorkerSource, /cinecompass-v22/);
+    assert.match(serviceWorkerSource, /cinecompass-v23/);
 });
 
 test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
@@ -343,4 +343,27 @@ test('service worker yalnızca başarılı yanıtları ve yalnızca uygulama kab
     assert.match(serviceWorkerSource, /function isAppShellRequest/);
     assert.match(serviceWorkerSource, /if \(response\.ok\) putInCache\(appShell \? '\.\/index\.html' : request, response\)/);
     assert.match(serviceWorkerSource, /request\.method === 'GET' && response\.ok/);
+});
+
+test('film detayı paylaşılabilir ?movie= adresiyle açılıyor ve geri dönüş sonuçları koruyor', () => {
+    assert.match(appSource, /function getMovieIdFromUrl\(\)/);
+    assert.match(appSource, /function pushMovieUrl\(movieId\)/);
+    assert.match(appSource, /const sharedMovieId = getMovieIdFromUrl\(\);/);
+    assert.match(appSource, /if \(window\.history\.state\?\.cinecompassDetail\) window\.history\.back\(\);\s*else returnToResults\(\);/);
+    assert.doesNotMatch(appSource, /} else if \(!searchInput\.value\.trim\(\)\) \{\s*fetchPopularMovies\(\);/);
+    assert.match(appSource, /navigator\.clipboard\.writeText\(movieUrl\)/);
+});
+
+test('eski film detayı yanıtı yeni seçimin üzerine yazılmıyor', () => {
+    assert.match(appSource, /const requestId = \+\+detailsRequestId;/);
+    assert.match(appSource, /if \(!isCurrentRequest\(\)\) return;/);
+    assert.match(appSource, /function closeMovieDetails\(\) \{\s*detailsRequestId\+\+;/);
+});
+
+test('kullanıcı verisi senkronu daha yeni kopyayı koruyor ve kapanışta bekleyeni gönderiyor', () => {
+    assert.match(appSource, /storedTime\(remote\.updatedAt\) >= storedTime\(localUser\.updatedAt\)/);
+    assert.match(appSource, /if \(!localUser\.tasteProfile\.length && guestTasteProfile\.length\)/);
+    assert.match(appSource, /addEventListener\('visibilitychange'[\s\S]*?flushPendingUserStateSync/);
+    assert.match(appSource, /localStorage\.removeItem\(getUserDataKey\(signedOutUserId\)\)/);
+    assert.match(appSource, /currentUser\.history\.unshift\(\{ \.\.\.compactMovie\(movie\)/);
 });

@@ -22,6 +22,7 @@ const files = [
     'app.js',
     'appwrite-service.js',
     'recommendation-engine.js',
+    'user-state.js',
     'manifest.json',
     'sw.js'
 ];
