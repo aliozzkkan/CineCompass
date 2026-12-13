@@ -107,10 +107,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=27/);
-    assert.match(indexSource, /style\.css\?v=24/);
+    assert.match(indexSource, /app\.js\?v=28/);
+    assert.match(indexSource, /style\.css\?v=25/);
     assert.match(appSource, /recommendation-engine\.js\?v=21/);
-    assert.match(serviceWorkerSource, /cinecompass-v27/);
+    assert.match(serviceWorkerSource, /cinecompass-v28/);
 });
 
 test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
@@ -442,4 +442,24 @@ test('dokunmatik ekranlarda görünmez kart bağlantıları kaldırılıyor', ()
 
 test('yalnızca avatar görünen dar ekranlarda hesap düğmesinin erişilebilir bir adı var', () => {
     assert.match(appSource, /loginBtn\.setAttribute\('aria-label', currentUser/);
+});
+
+test('başlıktaki açılır paneller hero bölümünde kırpılmıyor', () => {
+    assert.match(styleSource, /\.cinema-hero\.header-popup-open \{ z-index: \d+; overflow: visible; \}/);
+    assert.match(appSource, /const headerPopups = \[userDropdown, mobileMenuPanel, searchSuggestions\]/);
+    assert.match(appSource, /cinemaHero\?\.classList\.toggle\('header-popup-open', anyOpen\)/);
+});
+
+test('zengin hesap menüsü sayaçları, Puanladıklarım ve ortak eylemleri içeriyor', () => {
+    for (const id of ['accountAvatar', 'accountEmail', 'accountWatchlistCount', 'accountRatingsCount', 'accountListsCount', 'accountTasteValue', 'accountLanguageValue']) {
+        assert.match(indexSource, new RegExp(`id="${id}"`));
+    }
+    for (const action of ['watchlist', 'ratings', 'lists', 'history', 'taste', 'language']) {
+        assert.match(indexSource, new RegExp(`data-account-action="${action}"`));
+    }
+    assert.match(appSource, /function showRatingsView\(\)/);
+    assert.match(appSource, /function runAccountAction\(action\)/);
+    assert.match(appSource, /if \(item\.dataset\.menuAction\) runAccountAction\(item\.dataset\.menuAction\)/);
+    assert.match(appSource, /class="user-rating-badge"/);
+    assert.match(appSource, /function getUserInitials\(user\)/);
 });

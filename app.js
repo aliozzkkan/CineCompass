@@ -136,7 +136,9 @@ const STATIC_EN_TRANSLATIONS = new Map(Object.entries({
     'Farklı kategorilerden 3–12 tema seç. Film akışını bu tercihlere göre hazırlayalım.': 'Choose 3–12 themes across categories. We’ll shape your movie feed around them.',
     'Profili Sıfırla': 'Reset Profile', 'Profili Kaydet': 'Save Profile', 'Kişisel koleksiyonların': 'Your personal collections',
     'Özel Listelerim': 'My Custom Lists', 'Liste Oluştur': 'Create List',
-    'CineCompass — TMDb verileriyle desteklenmektedir.': 'CineCompass — Powered by TMDb data.'
+    'CineCompass — TMDb verileriyle desteklenmektedir.': 'CineCompass — Powered by TMDb data.',
+    'E-posta doğrulandı': 'Email verified', 'İzleme': 'Watchlist', 'Puan': 'Ratings', 'Liste': 'Lists',
+    'İzleme listem': 'My watchlist', 'Puanladıklarım': 'My ratings', 'Zevk profilim': 'Taste profile', 'Dil': 'Language'
 }));
 
 const ATTRIBUTE_EN_TRANSLATIONS = {
@@ -146,7 +148,7 @@ const ATTRIBUTE_EN_TRANSLATIONS = {
     'Alt türleri kapat': 'Close subgenres', 'Alt tür ara': 'Search subgenres', 'Başlangıç yılı': 'Start year',
     'Bitiş yılı': 'End year', 'Film hakkında ne düşünüyorsun?': 'What do you think about this movie?',
     'E-posta': 'Email', 'Şifre': 'Password', 'Adınız': 'Your name', 'Yeni liste adı': 'New list name', "X'te paylaş": 'Share on X',
-    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close', 'Konum': 'Breadcrumb', 'Menüyü aç': 'Open menu', 'Mobil menü': 'Mobile menu'
+    "WhatsApp'ta paylaş": 'Share on WhatsApp', 'Bağlantıyı kopyala': 'Copy link', 'Kapat': 'Close', 'Konum': 'Breadcrumb', 'Menüyü aç': 'Open menu', 'Mobil menü': 'Mobile menu', 'Hesap': 'Account'
 };
 
 function defaultDocumentTitle() {
@@ -566,7 +568,16 @@ const userDropdown = document.getElementById('userDropdown');
 const userName = document.getElementById('userName');
 const logoutBtn = document.getElementById('logoutBtn');
 const watchlistLink = document.getElementById('watchlistLink');
-const historyMenuBtn = document.getElementById('historyMenuBtn');
+const accountAvatar = document.getElementById('accountAvatar');
+const accountEmail = document.getElementById('accountEmail');
+const accountWatchlistCount = document.getElementById('accountWatchlistCount');
+const accountRatingsCount = document.getElementById('accountRatingsCount');
+const accountListsCount = document.getElementById('accountListsCount');
+const accountTasteValue = document.getElementById('accountTasteValue');
+const accountLanguageValue = document.getElementById('accountLanguageValue');
+const mobileAccountAvatar = document.getElementById('mobileAccountAvatar');
+const mobileAccountName = document.getElementById('mobileAccountName');
+const mobileAccountEmail = document.getElementById('mobileAccountEmail');
 const mobileMenuBtn = document.getElementById('mobileMenuBtn');
 const mobileMenuPanel = document.getElementById('mobileMenuPanel');
 const mobileMenuUser = document.getElementById('mobileMenuUser');
@@ -595,10 +606,11 @@ const languageLabel = document.getElementById('languageLabel');
 
 applyStaticTranslations();
 if (languageLabel) languageLabel.textContent = currentLanguage.toUpperCase();
-languageToggleBtn?.addEventListener('click', () => {
+function toggleLanguage() {
     localStorage.setItem(LANGUAGE_KEY, currentLanguage === 'tr' ? 'en' : 'tr');
     window.location.reload();
-});
+}
+languageToggleBtn?.addEventListener('click', toggleLanguage);
 
 // Initialize User System
 async function initUserSystem() {
@@ -641,6 +653,7 @@ async function initUserSystem() {
             return;
         }
         const willOpen = userDropdown.classList.contains('hidden');
+        if (willOpen) renderAccountMenu();
         userDropdown.classList.toggle('hidden', !willOpen);
         loginBtn.setAttribute('aria-expanded', String(willOpen));
     });
@@ -1036,9 +1049,31 @@ async function handleLogout() {
     }
 }
 
+// Up to two initials from the name ("ali baba" -> "AB"), else the email's first letter.
+function getUserInitials(user) {
+    const words = String(user?.name || '').trim().split(/\s+/).filter(Boolean);
+    const initials = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || user?.email || '?')[0];
+    return initials.toLocaleUpperCase(localeCode());
+}
+
+// Fills the account menu (desktop dropdown and the mobile menu's account block).
+function renderAccountMenu() {
+    if (!currentUser) return;
+    const initials = getUserInitials(currentUser);
+    [accountAvatar, mobileAccountAvatar].forEach(element => { if (element) element.textContent = initials; });
+    userName.textContent = currentUser.name;
+    if (mobileAccountName) mobileAccountName.textContent = currentUser.name;
+    [accountEmail, mobileAccountEmail].forEach(element => { if (element) element.textContent = currentUser.email || ''; });
+    if (accountWatchlistCount) accountWatchlistCount.textContent = String(currentUser.watchlist.length);
+    if (accountRatingsCount) accountRatingsCount.textContent = String(Object.keys(currentUser.ratings).length);
+    if (accountListsCount) accountListsCount.textContent = String(currentUser.customLists.length);
+    const themeCount = tasteProfile.length;
+    if (accountTasteValue) accountTasteValue.textContent = themeCount ? ui(`${themeCount} tema`, `${themeCount} themes`) : ui('Ayarla', 'Set up');
+    if (accountLanguageValue) accountLanguageValue.textContent = currentLanguage === 'en' ? 'English' : 'Türkçe';
+}
+
 function updateUserUI() {
     mobileMenuUser?.classList.toggle('hidden', !currentUser);
-    if (mobileMenuUser) mobileMenuUser.textContent = currentUser ? currentUser.name : '';
     mobileLoginBtn?.classList.toggle('hidden', Boolean(currentUser));
     mobileLogoutBtn?.classList.toggle('hidden', !currentUser);
     // On narrow screens only the avatar shows, so the button needs its own name.
@@ -1046,8 +1081,8 @@ function updateUserUI() {
         ? ui(`Hesap menüsü: ${currentUser.name}`, `Account menu: ${currentUser.name}`)
         : ui('Giriş Yap', 'Sign In'));
     if (currentUser) {
-        loginBtn.innerHTML = `<span class="profile-avatar"><i class="ph ph-user"></i></span><span>${escapeHTML(currentUser.name)}</span><i class="ph ph-caret-down"></i>`;
-        userName.textContent = currentUser.name;
+        loginBtn.innerHTML = `<span class="profile-avatar profile-avatar-initials">${escapeHTML(getUserInitials(currentUser))}</span><span>${escapeHTML(currentUser.name)}</span><i class="ph ph-caret-down"></i>`;
+        renderAccountMenu();
     } else {
         loginBtn.innerHTML = `<span class="profile-avatar"><i class="ph ph-user"></i></span><span>${ui('Giriş Yap', 'Sign In')}</span><i class="ph ph-caret-down"></i>`;
     }
@@ -2213,6 +2248,7 @@ function showHistoryView() {
     }
     if (document.body.classList.contains('details-mode')) closeMovieDetails();
     updateResultsNavigation('history');
+    updateViewQuery('home', { replace: true });
     showError(null);
     sectionTitle.innerHTML = ui('<span class="highlight">İzleme</span> Geçmişim', '<span class="highlight">My</span> History');
     sectionTitle.classList.remove('hidden');
@@ -2226,11 +2262,63 @@ function showHistoryView() {
     document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-historyMenuBtn?.addEventListener('click', () => {
+function showRatingsView() {
+    if (!currentUser) {
+        showNotification(ui('Önce giriş yapmalısınız!', 'Please sign in first!'), 'error');
+        showModal(loginModal);
+        return;
+    }
+    if (document.body.classList.contains('details-mode')) closeMovieDetails();
+    updateResultsNavigation('ratings');
+    updateViewQuery('home', { replace: true });
+    showError(null);
+    sectionTitle.innerHTML = ui('<span class="highlight">Puanladığım</span> Filmler', '<span class="highlight">My</span> Ratings');
+    sectionTitle.classList.remove('hidden');
+    const ratedMovies = Object.values(currentUser.ratings)
+        .filter(entry => entry?.movie?.id)
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+        .map(entry => ({ ...entry.movie, userRating: entry.rating }));
+    displayMovies(ratedMovies);
+    if (!ratedMovies.length) {
+        const empty = document.createElement('p');
+        empty.className = 'comments-status';
+        empty.textContent = ui('Henüz puan verdiğin bir film yok. Film detayındaki yıldızlarla puan verebilirsin.', 'You have not rated any movies yet. Use the stars on a movie page.');
+        movieGrid.appendChild(empty);
+    }
+    document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// One place for the actions shared by the account menu and the mobile menu.
+function runAccountAction(action) {
+    if (action === 'watchlist') showWatchlistView();
+    else if (action === 'ratings') showRatingsView();
+    else if (action === 'lists') openCustomLists();
+    else if (action === 'history') showHistoryView();
+    else if (action === 'taste') openTasteProfile();
+    else if (action === 'language') toggleLanguage();
+}
+
+userDropdown.addEventListener('click', event => {
+    const item = event.target.closest('[data-account-action]');
+    if (!item) return;
     userDropdown.classList.add('hidden');
     loginBtn.setAttribute('aria-expanded', 'false');
-    showHistoryView();
+    runAccountAction(item.dataset.accountAction);
 });
+
+// --- Header popups ---------------------------------------------------------
+// Whenever the account menu, the mobile menu or the search suggestions open or
+// close, the hero (which clips its content) is told to let them overflow.
+const cinemaHero = document.querySelector('.cinema-hero');
+const headerPopups = [userDropdown, mobileMenuPanel, searchSuggestions].filter(Boolean);
+function syncHeaderPopupOverflow() {
+    const anyOpen = headerPopups.some(popup => !popup.classList.contains('hidden'));
+    cinemaHero?.classList.toggle('header-popup-open', anyOpen);
+}
+if ('MutationObserver' in window) {
+    const popupObserver = new MutationObserver(syncHeaderPopupOverflow);
+    headerPopups.forEach(popup => popupObserver.observe(popup, { attributes: true, attributeFilter: ['class'] }));
+}
 
 // --- Mobile menu ---------------------------------------------------------
 function setMobileMenuOpen(open) {
@@ -2247,10 +2335,7 @@ mobileMenuPanel?.addEventListener('click', event => {
     if (!item) return;
     // Links (Home, Discover) are handled by their own listeners; every item closes the menu.
     setMobileMenuOpen(false);
-    const action = item.dataset.menuAction;
-    if (action === 'lists') openCustomLists();
-    else if (action === 'taste') openTasteProfile();
-    else if (action === 'history') showHistoryView();
+    if (item.dataset.menuAction) runAccountAction(item.dataset.menuAction);
 });
 mobileLoginBtn?.addEventListener('click', () => showModal(loginModal));
 mobileLogoutBtn?.addEventListener('click', () => handleLogout());
@@ -2973,6 +3058,9 @@ function displayMovies(movies, targetGrid = movieGrid, { append = false, homeFee
         const hiddenGemBadgeHTML = movie.isHiddenGem
             ? `<div class="hidden-gem-badge">${ui('Saklı cevher', 'Hidden gem')}</div>`
             : '';
+        const userRatingBadgeHTML = movie.userRating
+            ? `<div class="user-rating-badge" title="${ui('Senin puanın', 'Your rating')}"><i class="ph-fill ph-star" aria-hidden="true"></i>${Number(movie.userRating)}/5</div>`
+            : '';
         const reasonHTML = reasons.length > 0
             ? `<div class="recommendation-reason"><span>${ui('Neden?', 'Why?')}</span>${reasons.slice(0, 2).map(escapeHTML).join(' · ')}</div>`
             : '';
@@ -2989,6 +3077,7 @@ function displayMovies(movies, targetGrid = movieGrid, { append = false, homeFee
                 ${matchBadgeHTML}
                 ${posterHTML}
                 ${hiddenGemBadgeHTML}
+                ${userRatingBadgeHTML}
                 ${quickLinksHTML}
             </div>
             <div class="movie-info">
@@ -3515,9 +3604,13 @@ function removeMovieFromUrl() {
 // scrollTarget: an element to show instead of the previous scroll position.
 function returnToResults({ scrollTarget = null } = {}) {
     closeMovieDetails();
+    // Personal views may have changed on the details page (watchlist, rating, history).
     if (activeResultsView === 'watchlist' && currentUser) {
-        // The watchlist may have changed on the details page.
         showWatchlistView({ updateHistory: false, scroll: false });
+    } else if (activeResultsView === 'ratings' && currentUser) {
+        showRatingsView();
+    } else if (activeResultsView === 'history' && currentUser) {
+        showHistoryView();
     } else if (!movieGrid.children.length) {
         fetchPopularMovies();
     }
