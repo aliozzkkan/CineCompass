@@ -26,6 +26,14 @@ import {
     compactRatings,
     storedTime
 } from './user-state.js?v=1';
+import {
+    DAY,
+    HOUR,
+    MINUTE,
+    buildTmdbUrl,
+    createJsonClient,
+    tmdbCacheKey
+} from './tmdb-client.js?v=1';
 
 // API Configuration
 const API_KEY = (window.CINECOMPASS_CONFIG || window.FILM_ONERI_CONFIG)?.tmdbApiKey?.trim() || '';
@@ -49,6 +57,31 @@ const tmdbLanguage = () => currentLanguage === 'en' ? 'en-US' : 'tr-TR';
 const localeCode = () => currentLanguage === 'en' ? 'en-US' : 'tr-TR';
 const watchRegion = () => currentLanguage === 'en' ? 'US' : 'TR';
 const justWatchCountryUrl = () => `https://www.justwatch.com/${currentLanguage === 'en' ? 'us' : 'tr'}`;
+
+// All TMDb and OMDb requests go through one client: failed statuses throw,
+// identical running requests are shared and responses are cached for a while.
+function safeLocalStorage() {
+    try {
+        return window.localStorage;
+    } catch {
+        return null;
+    }
+}
+const jsonClient = createJsonClient({ storage: safeLocalStorage() });
+
+function tmdbFetchJson(url, { ttl = 30 * MINUTE, persist = false } = {}) {
+    return jsonClient.getJson(url, { ttl, persist, cacheKey: tmdbCacheKey(url) });
+}
+
+function tmdbGet(path, params = {}, { ttl = 30 * MINUTE, persist = false, language = true } = {}) {
+    const query = { api_key: API_KEY, ...(language ? { language: tmdbLanguage() } : {}), ...params };
+    return tmdbFetchJson(buildTmdbUrl(BASE_URL, path, query), { ttl, persist });
+}
+
+function fetchOmdb(imdbId) {
+    const url = `https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}&i=${encodeURIComponent(imdbId)}&plot=short`;
+    return jsonClient.getJson(url, { ttl: DAY, cacheKey: `omdb:${imdbId}` });
+}
 
 const CATEGORY_EN_LABELS = {
     horror: 'Horror', 'science-fiction': 'Science Fiction', thriller: 'Thriller', spy: 'Espionage',
@@ -1553,12 +1586,13 @@ function resetTasteProfile() {
 async function fetchBehavioralRecommendationGroups(signals) {
     const seeds = signals.seedMovies.slice(0, 3);
     return Promise.all(seeds.map(async seed => {
-        const response = await fetch(
-            `${BASE_URL}/movie/${seed.movie.id}/recommendations?api_key=${API_KEY}&language=${tmdbLanguage()}`
-        );
-        if (!response.ok) return { seed, movies: [] };
-        const data = await response.json();
-        return { seed, movies: (data.results || []).slice(0, 20) };
+        try {
+            const data = await tmdbGet(`/movie/${seed.movie.id}/recommendations`, {}, { ttl: 6 * HOUR });
+            return { seed, movies: (data.results || []).slice(0, 20) };
+        } catch (error) {
+            console.warn(`Behavioral recommendations failed (${seed.movie.id}):`, error);
+            return { seed, movies: [] };
+        }
     }));
 }
 
@@ -1580,26 +1614,38 @@ async function fetchPersonalizedMovies() {
     sectionTitle.classList.remove('hidden');
 
     try {
+        // One failing theme must not take down the whole feed: it is skipped
+        // and only an all-failed result is reported as an error.
         const fetchPreferenceGroup = async ({ category, theme }, hiddenGemSearch = false) => {
-            const keywordId = await resolveKeywordId(theme.keyword);
-            if (!keywordId) return { category, theme, movies: [] };
+            try {
+                const keywordId = await resolveKeywordId(theme.keyword);
+                if (!keywordId) return { category, theme, movies: [] };
 
-            const sortBy = hiddenGemSearch ? 'vote_average.desc' : 'popularity.desc';
-            const pages = hiddenGemSearch ? [1, 2] : [1];
-            const pageResults = await Promise.all(pages.map(async page => {
-                const url = `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=${sortBy}&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&with_keywords=${keywordId}&page=${page}`;
-                const response = await fetch(url);
-                if (!response.ok) throw new Error(`Personal discover request failed: ${response.status}`);
-                const data = await response.json();
-                return data.results || [];
-            }));
-            return { category, theme, movies: pageResults.flat() };
+                const sortBy = hiddenGemSearch ? 'vote_average.desc' : 'popularity.desc';
+                const pages = hiddenGemSearch ? [1, 2] : [1];
+                const pageResults = await Promise.all(pages.map(async page => {
+                    const data = await tmdbGet('/discover/movie', {
+                        sort_by: sortBy,
+                        include_adult: 'false',
+                        'vote_count.gte': 30,
+                        with_genres: category.genreId,
+                        with_keywords: keywordId,
+                        page
+                    });
+                    return data.results || [];
+                }));
+                return { category, theme, movies: pageResults.flat() };
+            } catch (error) {
+                console.warn(`Taste group failed (${category.id}:${theme.id}):`, error);
+                return { category, theme, movies: [], failed: true };
+            }
         };
 
         const [resultGroups, hiddenResultGroups] = await Promise.all([
             Promise.all(preferences.map(preference => fetchPreferenceGroup(preference))),
             Promise.all(preferences.slice(0, 6).map(preference => fetchPreferenceGroup(preference, true)))
         ]);
+        if (resultGroups.every(group => group.failed)) throw new Error('Every taste group request failed');
 
         const signals = buildUserSignals(currentUser);
         const behavioralGroups = await fetchBehavioralRecommendationGroups(signals);
@@ -1660,12 +1706,19 @@ async function fetchPersonalizedMovies() {
                 preferences.map(({ category }) => [category.id, category])
             ).values()].slice(0, 3);
             const fallbackGroups = await Promise.all(uniqueCategories.map(async category => {
-                const responses = await Promise.all([2, 3].map(page => fetch(
-                    `${BASE_URL}/discover/movie?api_key=${API_KEY}&language=${tmdbLanguage()}&sort_by=vote_average.desc&include_adult=false&vote_count.gte=30&with_genres=${category.genreId}&page=${page}`
-                )));
-                if (responses.some(response => !response.ok)) return { category, movies: [] };
-                const pages = await Promise.all(responses.map(response => response.json()));
-                return { category, movies: pages.flatMap(page => page.results || []) };
+                try {
+                    const pages = await Promise.all([2, 3].map(page => tmdbGet('/discover/movie', {
+                        sort_by: 'vote_average.desc',
+                        include_adult: 'false',
+                        'vote_count.gte': 30,
+                        with_genres: category.genreId,
+                        page
+                    })));
+                    return { category, movies: pages.flatMap(page => page.results || []) };
+                } catch (error) {
+                    console.warn(`Hidden gem fallback failed (${category.id}):`, error);
+                    return { category, movies: [] };
+                }
             }));
             fallbackGroups.forEach(({ category, movies }) => {
                 const reason = ui(`${category.label} keşfi`, `${getCategoryDisplayLabel(category)} discovery`);
@@ -1680,17 +1733,19 @@ async function fetchPersonalizedMovies() {
                 24
             );
         }
-        hiddenGemMovies = await refineStrictHiddenGems(hiddenGemMovies, 10);
-
         if (personalizedMovies.length === 0) {
             showError('Zevk profiline uygun film bulunamadı. Profiline farklı temalar eklemeyi dene.');
             return;
         }
+        // Show the main picks now; hidden gems need extra checks and fill in below.
         displayMovies(personalizedMovies);
-        if (hiddenGemMovies.length > 0) {
-            displayMovies(hiddenGemMovies, hiddenGemsGrid);
-            hiddenGemsSection.classList.remove('hidden');
-        }
+        const personalizedResultsVersion = resultsVersion;
+        showLoading(false);
+        const strictHiddenGems = await refineStrictHiddenGems(hiddenGemMovies, 10);
+        // Skip them if the user has moved on to other results meanwhile.
+        if (resultsVersion !== personalizedResultsVersion || strictHiddenGems.length === 0) return;
+        displayMovies(strictHiddenGems, hiddenGemsGrid);
+        restoreHiddenGemsVisibility();
     } catch (err) {
         console.error(err);
         showError('Kişisel öneriler hazırlanamadı. Bağlantını ve API anahtarını kontrol et.');
@@ -1714,10 +1769,8 @@ updatePersonalizedBanner();
 async function resolveKeywordId(keyword) {
     if (keywordIdCache.has(keyword)) return keywordIdCache.get(keyword);
 
-    const url = `${BASE_URL}/search/keyword?api_key=${API_KEY}&query=${encodeURIComponent(keyword)}&page=1`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Keyword request failed: ${response.status}`);
-    const data = await response.json();
+    // Keyword ids practically never change: keep them for 30 days on this device.
+    const data = await tmdbGet('/search/keyword', { query: keyword, page: 1 }, { ttl: 30 * DAY, persist: true, language: false });
     const normalizedKeyword = keyword.toLocaleLowerCase('en-US');
     const exactMatch = (data.results || []).find(result =>
         result.name?.toLocaleLowerCase('en-US') === normalizedKeyword
@@ -1790,9 +1843,7 @@ async function applyDeepDiscovery() {
         if (runtimeFilter?.value) url += `&with_runtime.lte=${runtimeFilter.value}`;
         url = appendYearFilter(url);
 
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Discover request failed: ${response.status}`);
-        const data = await response.json();
+        const data = await tmdbFetchJson(url);
 
         const selectionLabels = effectivePreferences.map(({ category, theme }) => theme ? getThemeDisplayLabel(theme) : getCategoryDisplayLabel(category));
         sectionTitle.textContent = selectionLabels.length > 0
@@ -1907,10 +1958,8 @@ if (randomMovieBtn) {
         try {
             // Get random popular movie
             const randomPage = Math.floor(Math.random() * 50) + 1;
-            const url = `${BASE_URL}/movie/popular?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${randomPage}`;
-            const res = await fetch(url);
-            const data = await res.json();
-            
+            const data = await tmdbGet('/movie/popular', { page: randomPage });
+
             if (data.results && data.results.length > 0) {
                 const randomMovie = data.results[Math.floor(Math.random() * data.results.length)];
                 showMovieDetails(randomMovie.id);
@@ -2136,6 +2185,7 @@ searchInput.addEventListener('input', (e) => {
     clearTimeout(debounceTimer);
 
     if (query.length < 2) {
+        suggestionRequestId++;
         searchSuggestions.classList.add('hidden');
         return;
     }
@@ -2161,21 +2211,27 @@ backBtn.addEventListener('click', () => {
 
 // Initialization
 document.addEventListener('DOMContentLoaded', async () => {
-    // Initialize user system
+    const sharedMovieId = getMovieIdFromUrl();
+    const wantsWatchlist = new URLSearchParams(window.location.search).get('view') === 'watchlist';
+
+    // The home feed does not depend on the account, so it loads while the
+    // Appwrite session is still being checked instead of after it.
+    if (!sharedMovieId && !wantsWatchlist) {
+        updateViewQuery('home', { replace: true });
+        fetchPopularMovies();
+    }
+
     await initUserSystem();
 
-    const sharedMovieId = getMovieIdFromUrl();
     if (sharedMovieId) {
+        // Details show the user's watchlist and rating, so they wait for the session.
         showMovieDetails(sharedMovieId, { updateHistory: false });
-    } else if (new URLSearchParams(window.location.search).get('view') === 'watchlist') {
+    } else if (wantsWatchlist) {
         const opened = showWatchlistView({ updateHistory: false, scroll: false });
         if (!opened) {
             updateViewQuery('home', { replace: true });
             fetchPopularMovies();
         }
-    } else {
-        updateViewQuery('home', { replace: true });
-        fetchPopularMovies();
     }
 });
 
@@ -2210,10 +2266,7 @@ async function updateFeaturedHero(movie) {
     if (featuredImdbRating) featuredImdbRating.textContent = '—';
 
     try {
-        const detailUrl = `${BASE_URL}/movie/${movie.id}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=videos,external_ids`;
-        const response = await fetch(detailUrl);
-        if (!response.ok) return;
-        const details = await response.json();
+        const details = await tmdbGet(`/movie/${movie.id}`, { append_to_response: 'videos,external_ids' }, { ttl: 6 * HOUR });
         currentFeaturedMovie = { ...movie, ...details };
         if (featuredRuntime) featuredRuntime.textContent = details.runtime ? ui(`${details.runtime} dk`, `${details.runtime} min`) : ui('Film', 'Movie');
         if (featuredGenres) featuredGenres.textContent = details.genres?.slice(0, 3).map(genre => genre.name).join(', ') || ui('Sana Özel', 'For You');
@@ -2224,8 +2277,7 @@ async function updateFeaturedHero(movie) {
 
         const imdbId = details.external_ids?.imdb_id || details.imdb_id;
         if (imdbId && OMDB_API_KEY) {
-            const omdbResponse = await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}&i=${encodeURIComponent(imdbId)}`);
-            const omdb = await omdbResponse.json();
+            const omdb = await fetchOmdb(imdbId);
             if (featuredImdbRating) featuredImdbRating.textContent = omdb.Response === 'True' && omdb.imdbRating !== 'N/A' ? omdb.imdbRating : '—';
         }
     } catch (err) {
@@ -2272,9 +2324,7 @@ async function fetchPopularMovies() {
 
     try {
         // Fetch trending movies for the week
-        const trendingUrl = `${BASE_URL}/trending/movie/week?api_key=${API_KEY}&language=${tmdbLanguage()}`;
-        const trendingRes = await fetch(trendingUrl);
-        const trendingData = await trendingRes.json();
+        const trendingData = await tmdbGet('/trending/movie/week');
 
         if (!trendingData.results || trendingData.results.length === 0) {
             showError(ui('Popüler filmler yüklenemedi.', 'Popular movies could not be loaded.'));
@@ -2404,10 +2454,7 @@ async function loadNextHomeFeedPage({ manual = false } = {}) {
             const page = (homeFeed.pages[source.id] || 0) + 1;
             if (page > HOME_FEED_MAX_PAGES_PER_SOURCE) continue;
             homeFeed.pages[source.id] = page;
-            const url = `${BASE_URL}${source.path}?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${page}${source.params}`;
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(`TMDb ${response.status}`);
-            const data = await response.json();
+            const data = await tmdbGet(source.path, { page, ...Object.fromEntries(new URLSearchParams(source.params)) });
             if (page >= (data.total_pages || 0)) homeFeed.pages[source.id] = HOME_FEED_MAX_PAGES_PER_SOURCE;
             added = takeUnseenFeedMovies(data.results);
         }
@@ -2461,9 +2508,7 @@ async function searchAndRecommend(query) {
 
     try {
         // 1. Search for the movie
-        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=${tmdbLanguage()}`;
-        const searchRes = await fetch(searchUrl);
-        const searchData = await searchRes.json();
+        const searchData = await tmdbGet('/search/movie', { query, page: 1 }, { ttl: 10 * MINUTE });
 
         if (!searchData.results || searchData.results.length === 0) {
             showError(`"${query}" için sonuç bulunamadı.`);
@@ -2734,11 +2779,14 @@ function calculateSimilarityScore(source, candidate) {
 }
 
 // Autocomplete Logic
+let suggestionRequestId = 0;
+
 async function fetchSearchSuggestions(query) {
+    const requestId = ++suggestionRequestId;
     try {
-        const searchUrl = `${BASE_URL}/search/movie?api_key=${API_KEY}&query=${encodeURIComponent(query)}&language=${tmdbLanguage()}&page=1`;
-        const res = await fetch(searchUrl);
-        const data = await res.json();
+        const data = await tmdbGet('/search/movie', { query, page: 1 }, { ttl: 10 * MINUTE });
+        // A slower answer for an earlier query must not replace newer suggestions.
+        if (requestId !== suggestionRequestId || searchInput.value.trim() !== query) return;
 
         if (data.results && data.results.length > 0) {
             displaySuggestions(data.results.slice(0, 5)); // Show top 5 suggestions
@@ -2802,8 +2850,13 @@ function hideHiddenGems() {
     hiddenGemsGrid?.replaceChildren();
 }
 
+// Increases whenever the main results are replaced, so late async work can
+// tell that the results it belongs to are gone.
+let resultsVersion = 0;
+
 function displayMovies(movies, targetGrid = movieGrid, { append = false, homeFeed: isHomeFeed = false } = {}) {
     if (targetGrid === movieGrid && !isHomeFeed) deactivateHomeFeed();
+    if (targetGrid === movieGrid && !append) resultsVersion++;
     if (!append) {
         if (targetGrid === movieGrid) hideHiddenGems();
         targetGrid.innerHTML = '';
@@ -2974,9 +3027,7 @@ async function loadExternalRatings(movie) {
     if (!OMDB_API_KEY || !movie.imdb_id) return;
 
     try {
-        const response = await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}&i=${encodeURIComponent(movie.imdb_id)}&plot=short`);
-        if (!response.ok) throw new Error(`OMDb request failed: ${response.status}`);
-        const data = await response.json();
+        const data = await fetchOmdb(movie.imdb_id);
         if (data.Response === 'False') throw new Error(data.Error || 'OMDb result unavailable');
         if (activeExternalRatingsMovieId === movie.id) renderExternalRatings(movie, data);
     } catch (err) {
@@ -3176,10 +3227,7 @@ async function openPersonDetails(personId) {
     personMoviesGrid.replaceChildren();
 
     try {
-        const url = `${BASE_URL}/person/${personId}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=movie_credits`;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Person details request failed: ${response.status}`);
-        const person = await response.json();
+        const person = await tmdbGet(`/person/${personId}`, { append_to_response: 'movie_credits' }, { ttl: 6 * HOUR });
         if (activePersonRequestId !== personId) return;
 
         personPortrait.replaceChildren();
@@ -3279,8 +3327,8 @@ function renderTmdbReviews(reviewsData) {
         const empty = document.createElement('p');
         empty.className = 'detail-empty-state';
         empty.textContent = ui(
-            'TMDb’de bu dil için henüz kullanıcı yorumu bulunmuyor.',
-            'TMDb does not have a user review in this language yet.'
+            'Bu film için TMDb’de henüz kullanıcı yorumu bulunmuyor.',
+            'TMDb does not have a user review for this movie yet.'
         );
         tmdbReviewsList.appendChild(empty);
         tmdbReviewsSection.classList.remove('hidden');
@@ -3410,11 +3458,12 @@ async function showMovieDetails(movieId, { updateHistory = true } = {}) {
     similarGrid.replaceChildren();
 
     try {
-        // Fetch Details
-        const detailsUrl = `${BASE_URL}/movie/${movieId}?api_key=${API_KEY}&language=${tmdbLanguage()}&append_to_response=credits,keywords,reviews,lists`;
-        const detailsRes = await fetch(detailsUrl);
-        if (!detailsRes.ok) throw new Error(`TMDb movie details failed: ${detailsRes.status}`);
-        const movie = await detailsRes.json();
+        // One request brings the details with credits, keywords, public lists,
+        // videos, watch providers and the first page of related movies.
+        const movie = await tmdbGet(`/movie/${movieId}`, {
+            append_to_response: 'credits,keywords,lists,videos,watch/providers,recommendations,similar',
+            include_video_language: `${currentLanguage},en,null`
+        }, { ttl: 6 * HOUR });
         if (!isCurrentRequest()) return;
         if (!movie?.id) throw new Error('TMDb movie details are empty');
         movieDetails.style.setProperty(
@@ -3422,24 +3471,15 @@ async function showMovieDetails(movieId, { updateHistory = true } = {}) {
             movie.backdrop_path ? `url("${BACKDROP_BASE_URL}${movie.backdrop_path}")` : 'none'
         );
 
-        // Fetch videos and Türkiye watch availability independently so an
-        // optional source failure never prevents the movie details from opening.
-        const videosUrl = `${BASE_URL}/movie/${movieId}/videos?api_key=${API_KEY}&language=en-US`; // Videos often better in English fallback or tr-TR
-        const providersUrl = `${BASE_URL}/movie/${movieId}/watch/providers?api_key=${API_KEY}`;
-        const collectionUrl = movie.belongs_to_collection?.id
-            ? `${BASE_URL}/collection/${movie.belongs_to_collection.id}?api_key=${API_KEY}&language=${tmdbLanguage()}`
-            : null;
-        const [videosData, providersData, collectionData] = await Promise.all([
-            fetch(videosUrl)
-                .then(response => response.ok ? response.json() : { results: [] })
-                .catch(() => ({ results: [] })),
-            fetch(providersUrl)
-                .then(response => response.ok ? response.json() : null)
-                .catch(() => null),
-            collectionUrl
-                ? fetch(collectionUrl)
-                    .then(response => response.ok ? response.json() : null)
-                    .catch(() => null)
+        // Reviews are requested without a language: almost all TMDb reviews
+        // are in English, so a tr-TR filter would hide every one of them.
+        // Optional sources never stop the details from opening.
+        const videosData = movie.videos || { results: [] };
+        const providersData = movie['watch/providers'] || null;
+        const [reviewsData, collectionData] = await Promise.all([
+            tmdbGet(`/movie/${movie.id}/reviews`, {}, { ttl: 6 * HOUR, language: false }).catch(() => null),
+            movie.belongs_to_collection?.id
+                ? tmdbGet(`/collection/${movie.belongs_to_collection.id}`, {}, { ttl: 6 * HOUR }).catch(() => null)
                 : Promise.resolve(null)
         ]);
         if (!isCurrentRequest()) return;
@@ -3455,7 +3495,7 @@ async function showMovieDetails(movieId, { updateHistory = true } = {}) {
         renderWatchProviders(providersData);
         renderCredits(movie.credits);
         renderKeywords(movie.keywords);
-        renderTmdbReviews(movie.reviews);
+        renderTmdbReviews(reviewsData);
         renderPublicLists(movie.lists);
         displayCollectionMovies(collectionData, movie.id);
 
@@ -3830,48 +3870,41 @@ function displaySimilarMovies(movies) {
 async function fetchRelatedMovieCandidates(sourceMovie) {
     const movieId = sourceMovie.id;
     const movieTitle = sourceMovie.title || sourceMovie.original_title || ui('seçtiğin film', 'your selection');
-    const endpoints = ['recommendations', 'similar'];
-    const requests = endpoints.flatMap(endpoint => [1, 2].map(async page => {
-        const url = `${BASE_URL}/movie/${movieId}/${endpoint}?api_key=${API_KEY}&language=${tmdbLanguage()}&page=${page}`;
-        try {
-            const response = await fetch(url);
-            if (!response.ok) return [];
-            const data = await response.json();
-            return data.results || [];
-        } catch (error) {
-            console.warn(`Related movie request failed (${endpoint}, page ${page}):`, error);
-            return [];
-        }
-    }));
+    // Page 1 of ['recommendations', 'similar'] already came with the details;
+    // page 2 adds most of the lesser-known candidates for hidden gems.
+    const relatedFromDetails = ['recommendations', 'similar']
+        .flatMap(endpoint => sourceMovie[endpoint]?.results || []);
+    const requests = ['recommendations', 'similar']
+        .filter(endpoint => (sourceMovie[endpoint]?.total_pages || 0) >= 2)
+        .map(endpoint => tmdbGet(`/movie/${movieId}/${endpoint}`, { page: 2 }, { ttl: 6 * HOUR })
+            .then(data => data.results || [])
+            .catch(error => {
+                console.warn(`Related movie request failed (${endpoint}, page 2):`, error);
+                return [];
+            }));
     const genreIds = (sourceMovie.genres || []).slice(0, 2).map(genre => genre.id).filter(Boolean);
     const keywordIds = (sourceMovie.keywords?.keywords || []).slice(0, 4).map(keyword => keyword.id).filter(Boolean);
     if (genreIds.length || keywordIds.length) {
-        [1, 2, 3].forEach(page => requests.push((async () => {
-            const params = new URLSearchParams({
-                api_key: API_KEY,
-                language: tmdbLanguage(),
+        [1, 2].forEach(page => requests.push(
+            tmdbGet('/discover/movie', {
                 sort_by: 'vote_average.desc',
                 include_adult: 'false',
-                'vote_count.gte': '30',
-                'vote_count.lte': '2500',
-                page: String(page)
-            });
-            if (genreIds.length) params.set('with_genres', genreIds.join(','));
-            if (keywordIds.length) params.set('with_keywords', keywordIds.join('|'));
-            try {
-                const response = await fetch(`${BASE_URL}/discover/movie?${params}`);
-                if (!response.ok) return [];
-                const data = await response.json();
-                return data.results || [];
-            } catch (error) {
-                console.warn(`Hidden gem discover request failed (page ${page}):`, error);
-                return [];
-            }
-        })()));
+                'vote_count.gte': 30,
+                'vote_count.lte': 2500,
+                with_genres: genreIds.join(','),
+                with_keywords: keywordIds.join('|'),
+                page
+            })
+                .then(data => data.results || [])
+                .catch(error => {
+                    console.warn(`Hidden gem discover request failed (page ${page}):`, error);
+                    return [];
+                })
+        ));
     }
     const reason = ui(`${movieTitle} benzeri`, `Similar to ${movieTitle}`);
     const uniqueMovies = new Map();
-    (await Promise.all(requests)).flat().forEach(movie => {
+    [relatedFromDetails, ...(await Promise.all(requests))].flat().forEach(movie => {
         if (!movie?.id || movie.id === movieId || uniqueMovies.has(movie.id)) return;
         uniqueMovies.set(movie.id, {
             ...movie,
@@ -3882,28 +3915,45 @@ async function fetchRelatedMovieCandidates(sourceMovie) {
     return [...uniqueMovies.values()];
 }
 
+const MAJOR_STUDIO_PATTERN = /\b(disney|warner|marvel|dc entertainment|dc studios|paramount|universal|20th century|sony pictures|columbia pictures|lucasfilm|pixar|dreamworks|bbc|toei|nickelodeon|cartoon network)\b/i;
+const HIDDEN_GEM_BATCH_SIZE = 6;
+
+// Whether a movie is small enough to be a hidden gem (no franchise, no major
+// studio, modest budget and revenue). The answer is kept for 7 days on this
+// device, so each movie is checked once instead of on every visit.
+async function isStrictHiddenGem(movie) {
+    const cacheKey = `hidden-gem:${movie.id}`;
+    const cached = jsonClient.recall(cacheKey, { persist: true });
+    if (cached !== undefined) return cached;
+    try {
+        const details = await tmdbGet(`/movie/${movie.id}`, {}, { ttl: 6 * HOUR, language: false });
+        const belongsToFranchise = Boolean(details.belongs_to_collection?.id);
+        const knownBudget = Number(details.budget || 0);
+        const knownRevenue = Number(details.revenue || 0);
+        const majorStudioProduction = (details.production_companies || [])
+            .some(company => MAJOR_STUDIO_PATTERN.test(company.name || ''));
+        const verdict = !(belongsToFranchise || majorStudioProduction || knownBudget >= 15000000 || knownRevenue >= 40000000);
+        jsonClient.remember(cacheKey, verdict, 7 * DAY, { persist: true });
+        return verdict;
+    } catch (error) {
+        console.warn(`Strict hidden gem validation failed (${movie.id}):`, error);
+        return false;
+    }
+}
+
+// Checks candidates in small batches and stops once enough have passed,
+// instead of requesting details for all 24 candidates up front.
 async function refineStrictHiddenGems(movies, limit = 10) {
-    const majorStudioPattern = /\b(disney|warner|marvel|dc entertainment|dc studios|paramount|universal|20th century|sony pictures|columbia pictures|lucasfilm|pixar|dreamworks|bbc|toei|nickelodeon|cartoon network)\b/i;
-    const checkedMovies = await Promise.all(movies.slice(0, 24).map(async movie => {
-        try {
-            const response = await fetch(
-                `${BASE_URL}/movie/${movie.id}?api_key=${API_KEY}&language=${tmdbLanguage()}`
-            );
-            if (!response.ok) return null;
-            const details = await response.json();
-            const belongsToFranchise = Boolean(details.belongs_to_collection?.id);
-            const knownBudget = Number(details.budget || 0);
-            const knownRevenue = Number(details.revenue || 0);
-            const majorStudioProduction = (details.production_companies || [])
-                .some(company => majorStudioPattern.test(company.name || ''));
-            if (belongsToFranchise || majorStudioProduction || knownBudget >= 15000000 || knownRevenue >= 40000000) return null;
-            return movie;
-        } catch (error) {
-            console.warn(`Strict hidden gem validation failed (${movie.id}):`, error);
-            return null;
-        }
-    }));
-    return checkedMovies.filter(Boolean).slice(0, limit);
+    const candidates = movies.slice(0, 24);
+    const accepted = [];
+    for (let start = 0; start < candidates.length && accepted.length < limit; start += HIDDEN_GEM_BATCH_SIZE) {
+        const batch = candidates.slice(start, start + HIDDEN_GEM_BATCH_SIZE);
+        const verdicts = await Promise.all(batch.map(isStrictHiddenGem));
+        batch.forEach((movie, index) => {
+            if (verdicts[index]) accepted.push(movie);
+        });
+    }
+    return accepted.slice(0, limit);
 }
 
 function hideDetailHiddenGems() {

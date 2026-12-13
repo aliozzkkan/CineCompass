@@ -1,9 +1,10 @@
-const CACHE_NAME = 'cinecompass-v23';
+const CACHE_NAME = 'cinecompass-v24';
 const urlsToCache = [
     './',
     './index.html',
     './style.css?v=21',
-    './app.js?v=23',
+    './app.js?v=24',
+    './tmdb-client.js?v=1',
     './user-state.js?v=1',
     './appwrite-service.js?v=3',
     './recommendation-engine.js?v=21',

@@ -23,6 +23,7 @@ const files = [
     'appwrite-service.js',
     'recommendation-engine.js',
     'user-state.js',
+    'tmdb-client.js',
     'manifest.json',
     'sw.js'
 ];

@@ -8,6 +8,7 @@ const manifestSource = await readFile(new URL('../manifest.json', import.meta.ur
 const appwriteSource = await readFile(new URL('../appwrite-service.js', import.meta.url), 'utf8');
 const serviceWorkerSource = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const styleSource = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+const clientSource = await readFile(new URL('../tmdb-client.js', import.meta.url), 'utf8');
 
 test('detaylı keşif arayüzü gerekli kontrollere sahip', () => {
     for (const id of [
@@ -106,10 +107,10 @@ test('zevk profili ve kişisel öneri kontrolleri mevcut', () => {
 });
 
 test('yeni kişisel öneri arayüzü eski önbellekten etkilenmiyor', () => {
-    assert.match(indexSource, /app\.js\?v=23/);
+    assert.match(indexSource, /app\.js\?v=24/);
     assert.match(indexSource, /style\.css\?v=21/);
     assert.match(appSource, /recommendation-engine\.js\?v=21/);
-    assert.match(serviceWorkerSource, /cinecompass-v23/);
+    assert.match(serviceWorkerSource, /cinecompass-v24/);
 });
 
 test('ana sayfa akışı kaydırdıkça sınırlı ve tekrarsız yükleniyor', () => {
@@ -172,7 +173,7 @@ test('korku ve bilim kurgu alt temaları korunuyor', () => {
 });
 
 test('detaylı keşif TMDb discover ve keyword uçlarını kullanıyor', () => {
-    assert.match(appSource, /\/search\/keyword\?/);
+    assert.match(appSource, /'\/search\/keyword'/);
     assert.match(appSource, /\/discover\/movie\?/);
     assert.match(appSource, /with_keywords=/);
     assert.match(appSource, /with_genres=/);
@@ -190,9 +191,8 @@ test('film detayında seçilen filme benzer saklı cevherler bulunuyor', () => {
     assert.match(indexSource, /id="detailHiddenGemsGrid"/);
     assert.match(indexSource, /BENZER SAKLI CEVHERLER/);
     assert.match(appSource, /fetchRelatedMovieCandidates/);
-    assert.match(appSource, /\['recommendations', 'similar'\]/);
-    assert.match(appSource, /\/movie\/\$\{movieId\}\/\$\{endpoint\}/);
-    assert.match(appSource, /'vote_count\.lte': '2500'/);
+    assert.match(appSource, /\['recommendations', 'similar'\]\s*\.flatMap\(endpoint => sourceMovie\[endpoint\]\?\.results/);
+    assert.match(appSource, /'vote_count\.lte': 2500/);
     assert.match(appSource, /with_keywords/);
     assert.match(appSource, /refineStrictHiddenGems/);
     assert.match(appSource, /belongs_to_collection/);
@@ -228,7 +228,8 @@ test('film kartları ve detay ekranı dış puan kaynaklarını içeriyor', () =
 
 test('film detayında dile göre Türkiye veya ABD izleme sağlayıcıları gösteriliyor', () => {
     assert.match(indexSource, /id=["']watchProvidersContainer["']/);
-    assert.match(appSource, /\/watch\/providers\?api_key=/);
+    assert.match(appSource, /append_to_response: 'credits,keywords,lists,videos,watch\/providers,recommendations,similar'/);
+    assert.match(appSource, /const providersData = movie\['watch\/providers'\]/);
     assert.match(appSource, /currentLanguage === 'en' \? 'US' : 'TR'/);
     assert.match(appSource, /providerData\?\.results\?\.\[regionCode\]/);
     assert.match(appSource, /www\.justwatch\.com\/\$\{currentLanguage === 'en' \? 'us' : 'tr'\}/);
@@ -254,10 +255,11 @@ test('film detayında oyuncular, ekip, anahtar kelimeler, TMDb yorumları ve aç
     ]) {
         assert.match(indexSource, new RegExp(`id=["']${id}["']`));
     }
-    assert.match(appSource, /append_to_response=credits,keywords,reviews,lists/);
+    assert.match(appSource, /append_to_response: 'credits,keywords,lists,/);
     assert.match(appSource, /renderCredits\(movie\.credits\)/);
     assert.match(appSource, /renderKeywords\(movie\.keywords\)/);
-    assert.match(appSource, /renderTmdbReviews\(movie\.reviews\)/);
+    assert.match(appSource, /tmdbGet\(`\/movie\/\$\{movie\.id\}\/reviews`, \{\}, \{ ttl: 6 \* HOUR, language: false \}\)/);
+    assert.match(appSource, /renderTmdbReviews\(reviewsData\)/);
     assert.match(appSource, /renderPublicLists\(movie\.lists\)/);
     assert.match(appSource, /themoviedb\.org\/person\/\$\{person\.id\}/);
     assert.match(appSource, /themoviedb\.org\/list\/\$\{list\.id\}/);
@@ -268,7 +270,7 @@ test('oyuncu kartı site içi filmografi penceresini açıyor', () => {
         assert.match(indexSource, new RegExp(`id=["']${id}["']`));
     }
     assert.match(appSource, /openPersonDetails\(person\.id\)/);
-    assert.match(appSource, /\/person\/\$\{personId\}.*append_to_response=movie_credits/);
+    assert.match(appSource, /tmdbGet\(`\/person\/\$\{personId\}`, \{ append_to_response: 'movie_credits' \}/);
     assert.match(appSource, /person\.movie_credits\?\.cast/);
     assert.match(appSource, /createRelatedMovieCard\(movie, selectedMovie =>/);
 });
@@ -336,7 +338,10 @@ test('arama önerileri film adını kaçışlı basıyor', () => {
 });
 
 test('film detayı başarısız TMDb yanıtında hata gösteriyor', () => {
-    assert.match(appSource, /if \(!detailsRes\.ok\) throw/);
+    // The shared client throws on a failed status; the details show an error then.
+    assert.match(clientSource, /if \(!response\.ok\) \{[\s\S]*?throw error;/);
+    assert.match(appSource, /const movie = await tmdbGet\(`\/movie\/\$\{movieId\}`/);
+    assert.match(appSource, /closeMovieDetails\(\);\s*showNotification\(ui\('Film detayları yüklenirken bir hata oluştu\.'/);
 });
 
 test('service worker yalnızca başarılı yanıtları ve yalnızca uygulama kabuğunu index.html olarak saklıyor', () => {
@@ -366,4 +371,30 @@ test('kullanıcı verisi senkronu daha yeni kopyayı koruyor ve kapanışta bekl
     assert.match(appSource, /addEventListener\('visibilitychange'[\s\S]*?flushPendingUserStateSync/);
     assert.match(appSource, /localStorage\.removeItem\(getUserDataKey\(signedOutUserId\)\)/);
     assert.match(appSource, /currentUser\.history\.unshift\(\{ \.\.\.compactMovie\(movie\)/);
+});
+
+test('canlı TMDb ve OMDb istekleri ortak istemciden geçiyor', () => {
+    const liveCode = appSource.slice(0, appSource.indexOf('async function getRecommendations('))
+        + appSource.slice(appSource.indexOf('function displaySuggestions('));
+    const rawFetches = [...liveCode.matchAll(/await fetch\(|fetch\(`\$\{BASE_URL\}|fetch\(`https:\/\/www\.omdbapi/g)];
+    // Only the legacy, hidden filter controls still call fetch directly.
+    assert.ok(rawFetches.length <= 2, `raw fetch calls left: ${rawFetches.length}`);
+    assert.match(appSource, /const jsonClient = createJsonClient\(/);
+    assert.match(appSource, /tmdbGet\('\/search\/keyword', \{ query: keyword, page: 1 \}, \{ ttl: 30 \* DAY, persist: true/);
+});
+
+test('saklı cevher kontrolleri önbellekten okunuyor ve küçük gruplar halinde yapılıyor', () => {
+    assert.match(appSource, /jsonClient\.recall\(cacheKey, \{ persist: true \}\)/);
+    assert.match(appSource, /jsonClient\.remember\(cacheKey, verdict, 7 \* DAY, \{ persist: true \}\)/);
+    assert.match(appSource, /accepted\.length < limit; start \+= HIDDEN_GEM_BATCH_SIZE/);
+});
+
+test('kişisel öneriler tek tema hatasında çökmüyor ve ana liste saklı cevherleri beklemiyor', () => {
+    assert.match(appSource, /return \{ category, theme, movies: \[\], failed: true \};/);
+    assert.match(appSource, /if \(resultGroups\.every\(group => group\.failed\)\) throw/);
+    assert.match(appSource, /displayMovies\(personalizedMovies\);\s*const personalizedResultsVersion = resultsVersion;/);
+});
+
+test('ana sayfa akışı Appwrite oturum kontrolünü beklemeden başlıyor', () => {
+    assert.match(appSource, /fetchPopularMovies\(\);\s*\}\s*await initUserSystem\(\);/);
 });
